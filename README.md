@@ -5,6 +5,7 @@
 ![Platform](https://img.shields.io/badge/platform-Alpine%20Linux%20armv7-0d597f)
 ![Kernel](https://img.shields.io/badge/kernel-Linux%206.12.4-0b5394)
 ![Hardware](https://img.shields.io/badge/hardware-Cybook%20Muse%20%2F%20Saraiva%20Lev-2b6a4c)
+[![License: GPL v3+](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 
 Turns the **Bookeen Cybook Muse (Saraiva Lev, CYBOY4S-SA)** e-reader into a persistent Linux server running from a **microSD card**, **without writing to or erasing the original NAND**. Remove the card and the device is a normal e-reader again.
 
@@ -254,7 +255,33 @@ The images in `docs/img/` are the only image exception in `.gitignore`; personal
 - **Device hung / reset:** power off, remove the microSD card and power on to return to the original firmware. No NAND reflash is needed.
 - **Build errors:** run `sudo -E ./scripts/build-image.sh --rebuild-boot --output out/test.img` to see full compiler output; dependencies for Ubuntu/Debian are listed in the Quick start section.
 
-## 6. Security
+## 6. License
+
+This project is licensed under the **GNU General Public License v3.0 or later**
+(`GPL-3.0-or-later`). See [LICENSE](LICENSE) for the full text.
+
+You are free to use, study, share and modify it. If you distribute modified
+versions (including prebuilt SD card images), you must make the corresponding
+source available under the same license.
+
+Third-party components:
+
+- `boot/uboot/cybook_lev.patch` and `boot/uboot/cybook_sd.config` are derived
+  from U-Boot v2025.01 (`GPL-2.0-or-later`), which is compatible with
+  `GPL-3.0-or-later`.
+- `boot/kernel/sun5i-a13-cybook-muse.dts` carries its original
+  `SPDX-License-Identifier: GPL-2.0+`.
+- `boot/firmware/rtlwifi/rtl8188eufw.bin` is Realtek firmware redistributed
+  under the linux-firmware `LICENCE.rtlwifi_firmware.txt` terms; it is **not**
+  covered by the project's GPL license (see
+  [boot/firmware/rtlwifi/README.md](boot/firmware/rtlwifi/README.md)).
+- Linux, U-Boot, Alpine packages, AdGuard Home, Tailscale and Freedoom are
+  downloaded or built from their own upstream sources and remain under their
+  respective licenses.
+
+Copyright (C) 2026 Daniel Medina.
+
+## 7. Security
 
 - Never commit `cybook_key`, passwords, `NOTES.md`, Wi-Fi/WebDAV/AdGuard/Tailscale configs or device dumps; `.gitignore` already blocks those paths.
 - The public release image contains no personal data, no SSH keys and no default passwords. Configure it on first boot with `/root/cybook-setup.sh` or bake your own values with the environment variables above.
