@@ -15,7 +15,8 @@ mount -t tmpfs tmpfs /run
 ln -sf /proc/mounts /etc/mtab
 exec >/dev/kmsg 2>&1
 
-# Configuracao de rede (edite conforme a sua rede ou passe via /etc/cybook.conf)
+# Configuracao de rede (edite conforme a sua rede ou crie /etc/cybook.conf)
+[ -f /etc/cybook.conf ] && . /etc/cybook.conf 2>/dev/null
 CYBOOK_HOSTNAME="${CYBOOK_HOSTNAME:-cybook}"
 CYBOOK_IP="${CYBOOK_IP:-192.168.1.50}"
 CYBOOK_NETMASK="${CYBOOK_NETMASK:-255.255.255.0}"

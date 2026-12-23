@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 760" font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#4cc9f0"/>
+    </marker>
+    <style>
+      .bg{fill:#0b1219}
+      .panel{fill:#111c27;stroke:#223443;stroke-width:1.5}
+      .pool{fill:#0f1a24;stroke:#2c465a;stroke-width:1.3}
+      .hw{fill:#16222e;stroke:#2d465b;stroke-width:1.3}
+      .svc{fill:#101c27;stroke:#254153;stroke-width:1.3}
+      .hot{fill:#12231d;stroke:#2b6a4c;stroke-width:1.3}
+      .t{fill:#e8f1f8;font-size:16px}
+      .th{fill:#93a9bd;font-size:13px;letter-spacing:1.2px;font-weight:700}
+      .ttl{fill:#f2f7fb;font-size:24px;font-weight:700}
+      .sub{fill:#8ea3b6;font-size:13px}
+      .s{fill:#d8e5f0;font-size:14px}
+      .sm{fill:#8ea3b6;font-size:12px}
+      .edge{stroke:#4cc9f0;stroke-width:2;fill:none;marker-end:url(#arrow)}
+      .mono{font-family:ui-monospace,Menlo,monospace}
+    </style>
+  </defs>
+
+  <rect width="1200" height="760" class="bg"/>
+  <text x="40" y="48" class="ttl">Arquitetura — Cybook Muse / Saraiva Lev como servidor Linux</text>
+  <text x="40" y="72" class="sub">Tudo roda do microSD; a NAND original permanece intacta. Sem mod de hardware.</text>
+
+  <!-- Hardware -->
+  <rect x="40" y="100" width="380" height="430" rx="16" class="panel"/>
+  <text x="62" y="132" class="th">HARDWARE</text>
+
+  <rect x="60" y="150" width="340" height="62" rx="10" class="hw"/>
+  <text x="78" y="176" class="t">Allwinner A13 (sun5i)</text>
+  <text x="78" y="197" class="sm">1 núcleo ARMv7 Cortex-A8 · ~1 GHz</text>
+
+  <rect x="60" y="222" width="165" height="58" rx="10" class="hw"/>
+  <text x="78" y="246" class="s">256 MB RAM</text>
+  <text x="78" y="266" class="sm">~207 MB utilizáveis</text>
+
+  <rect x="235" y="222" width="165" height="58" rx="10" class="hw"/>
+  <text x="253" y="246" class="s">AXP209</text>
+  <text x="253" y="266" class="sm">bateria · I²C-0 · poweroff</text>
+
+  <rect x="60" y="290" width="340" height="54" rx="10" class="hw"/>
+  <text x="78" y="313" class="s">Wi-Fi RTL8188EU (2,4 GHz)</text>
+  <text x="78" y="332" class="sm">USB interno (EHCI0) · wlan0</text>
+
+  <rect x="60" y="354" width="165" height="62" rx="10" class="hw"/>
+  <text x="78" y="378" class="s">microSD</text>
+  <text x="78" y="398" class="sm">mmc0 · 16 GB</text>
+
+  <rect x="235" y="354" width="165" height="62" rx="10" class="hw"/>
+  <text x="253" y="378" class="s">micro USB</text>
+  <text x="253" y="398" class="sm">client-only: carga, FEL, ttyGS0</text>
+
+  <rect x="60" y="430" width="340" height="80" rx="10" class="hw"/>
+  <text x="78" y="455" class="s">Limitações conhecidas</text>
+  <text x="78" y="475" class="sm">sem RTC (relógio via SNTP) · sem áudio</text>
+  <text x="78" y="493" class="sm">sem VBUS 5 V OTG (não é host USB)</text>
+
+  <!-- Boot chain -->
+  <rect x="40" y="548" width="380" height="172" rx="16" class="panel"/>
+  <text x="62" y="578" class="th">CADEIA DE BOOT</text>
+  <text x="62" y="606" class="s">1 · BROM do A13 lê o microSD (antes da NAND)</text>
+  <text x="62" y="630" class="s">2 · U-Boot (offset 8 KiB) carrega zImage + DTB</text>
+  <text x="62" y="654" class="s">3 · Linux 6.12.4 monta a raiz ext4 (mmcblk0p1)</text>
+  <text x="62" y="678" class="s">4 · /init sobe rede, SNTP, swap e serviços</text>
+  <text x="62" y="702" class="sm mono">root=/dev/mmcblk0p1 rootwait rw init=/init</text>
+
+  <path d="M420 320 C 455 320, 455 320, 490 320" class="edge"/>
+
+  <!-- Software / services -->
+  <rect x="500" y="100" width="660" height="620" rx="16" class="panel"/>
+  <text x="522" y="132" class="th">SOFTWARE NO MICROSD (Alpine Linux armv7 · rootfs ext4)</text>
+
+  <!-- init row -->
+  <rect x="522" y="150" width="616" height="64" rx="10" class="hw"/>
+  <text x="540" y="176" class="t">/init  →  Wi-Fi (wpa_supplicant) · IP fixo · SNTP · swap 512 MB</text>
+  <text x="540" y="198" class="sm">executa os serviços em background e mantém console serial USB no fim do boot</text>
+
+  <!-- service cards -->
+  <rect x="522" y="232" width="298" height="82" rx="10" class="svc"/>
+  <text x="540" y="256" class="s">AdGuard Home</text>
+  <text x="540" y="276" class="sm">DNS :53 (TCP/UDP) + UI :3000</text>
+  <text x="540" y="296" class="sm">filtros de anúncios; sobe após relógio válido</text>
+
+  <rect x="840" y="232" width="298" height="82" rx="10" class="hot"/>
+  <text x="858" y="256" class="s">Portal de Saúde · :8082</text>
+  <text x="858" y="276" class="sm">Painel · Processos · Shell · Arquivos · Histórico</text>
+  <text x="858" y="296" class="sm">battery-web.py (Python stdlib)</text>
+
+  <rect x="522" y="326" width="298" height="82" rx="10" class="svc"/>
+  <text x="540" y="350" class="s">SSH + SFTP · :22</text>
+  <text x="540" y="370" class="sm">dropbear + openssh-sftp-server</text>
+  <text x="540" y="390" class="sm">chave pública em /root/.ssh/authorized_keys</text>
+
+  <rect x="840" y="326" width="298" height="82" rx="10" class="svc"/>
+  <text x="858" y="350" class="s">WebDAV · :8083</text>
+  <text x="858" y="370" class="sm">lighttpd · /srv/share</text>
+  <text x="858" y="390" class="sm">auth digest (webdav.conf + htdigest)</text>
+
+  <rect x="522" y="420" width="298" height="82" rx="10" class="svc"/>
+  <text x="540" y="444" class="s">Tailscale (userspace)</text>
+  <text x="540" y="464" class="sm">tailscaled + tailscale serve --tcp</text>
+  <text x="540" y="484" class="sm">acesso remoto sem port forward / CGNAT</text>
+
+  <rect x="840" y="420" width="298" height="82" rx="10" class="svc"/>
+  <text x="858" y="444" class="s">Monitoramento</text>
+  <text x="858" y="464" class="sm">health-monitor.py (30 s / 15 min)</text>
+  <text x="858" y="484" class="sm">logs JSONL com rotação + sntp-sync.py</text>
+
+  <rect x="522" y="516" width="298" height="82" rx="10" class="hw"/>
+  <text x="540" y="540" class="s">Desktop XFCE via VNC · :5900</text>
+  <text x="540" y="560" class="sm">Xvfb + x11vnc + xfwm4/panel (sob demanda)</text>
+  <text x="540" y="580" class="sm">não sobe no boot; botão no portal</text>
+
+  <rect x="840" y="516" width="298" height="82" rx="10" class="hw"/>
+  <text x="858" y="540" class="s">Doom Web · :8080</text>
+  <text x="858" y="560" class="sm">doomgeneric-web + Freedoom (sob demanda)</text>
+  <text x="858" y="580" class="sm">streaming de frames em canvas no navegador</text>
+
+  <rect x="522" y="612" width="616" height="88" rx="10" class="pool"/>
+  <text x="540" y="638" class="s">Controle pelo portal</text>
+  <text x="540" y="658" class="sm">Iniciar / Parar / Reiniciar AdGuard, DNS, portal, WebDAV, SSH, Tailscale, Doom e VNC</text>
+  <text x="540" y="678" class="sm">Reiniciar e Desligar seguros (system-action.sh encerra o AdGuard com SIGTERM e faz sync)</text>
+</svg>

@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <style>
+      .bg{fill:#0b1219}
+      .panel{fill:#111c27;stroke:#223443;stroke-width:1.5}
+      .block{fill:#16222e;stroke:#2d465b;stroke-width:1.3}
+      .part{fill:#12231d;stroke:#2b6a4c;stroke-width:1.3}
+      .raw{fill:#2a1e2f;stroke:#6b3f7d;stroke-width:1.3}
+      .free{fill:#0e161f;stroke:#243746;stroke-width:1.3;stroke-dasharray:6 5}
+      .ttl{fill:#f2f7fb;font-size:24px;font-weight:700}
+      .sub{fill:#8ea3b6;font-size:13px}
+      .th{fill:#93a9bd;font-size:13px;letter-spacing:1.2px;font-weight:700}
+      .s{fill:#d8e5f0;font-size:14px}
+      .sm{fill:#8ea3b6;font-size:12px}
+      .mono{font-family:ui-monospace,Menlo,monospace}
+      .key{fill:#f1c97a;font-size:12px}
+    </style>
+  </defs>
+
+  <rect width="1200" height="720" class="bg"/>
+  <text x="40" y="46" class="ttl">Layout do microSD e do rootfs</text>
+  <text x="40" y="70" class="sub">MBR com uma partição ext4 (1 MiB de offset) + U-Boot gravado em área crua no offset de 8 KiB.</text>
+
+  <!-- raw device map -->
+  <rect x="40" y="100" width="1120" height="190" rx="16" class="panel"/>
+  <text x="62" y="132" class="th">MAPA DO CARTÃO ( /dev/sdX ou /dev/rdiskN )</text>
+
+  <rect x="70" y="160" width="120" height="86" rx="8" class="raw"/>
+  <text x="82" y="190" class="s">0 – 1 MiB</text>
+  <text x="82" y="212" class="sm">antes da</text>
+  <text x="82" y="228" class="sm">partição 1</text>
+
+  <rect x="200" y="160" width="150" height="40" rx="7" class="block"/>
+  <text x="212" y="185" class="s">U-Boot (8 KiB)</text>
+  <rect x="200" y="206" width="150" height="40" rx="7" class="raw"/>
+  <text x="212" y="231" class="sm">0x200 … 1 MiB</text>
+  <text x="200" y="266" class="sm">SPL + U-Boot no offset 8192 B</text>
+
+  <rect x="360" y="160" width="760" height="86" rx="10" class="part"/>
+  <text x="380" y="187" class="s">Partição 1 — começa no setor 2048 (1 MiB) · tipo 83 · ext4 LABEL=rootfs</text>
+  <text x="380" y="209" class="sm">montada em /dev/root · flags: ^metadata_csum,^64bit,^orphan_file (compatível com o U-Boot)</text>
+  <text x="380" y="230" class="sm">ocupa o restante do cartão (~14,4 GB num cartão de 16 GB; 8,9 GB livres no sistema de referência)</text>
+
+  <!-- bytes / arrows -->
+  <text x="200" y="318" class="key">Legenda: marcados com (*) = criados/configurados por você e não versionados no git · verde = conteúdo do rootfs</text>
+
+  <!-- rootfs tree -->
+  <rect x="40" y="340" width="620" height="350" rx="16" class="panel"/>
+  <text x="62" y="372" class="th">CONTEÚDO DA PARTIÇÃO 1 ( / )</text>
+  <g class="mono">
+    <text x="64" y="404" class="s">/</text>
+    <text x="64" y="430" class="s">├── boot/</text>
+    <text x="86" y="452" class="sm">zImage                        ← kernel Linux 6.12.4</text>
+    <text x="86" y="472" class="sm">sun5i-a13-cybook-muse.dtb     ← DTB do Linux</text>
+    <text x="86" y="492" class="sm">u-boot-sdboot.bin             ← cópia do U-Boot</text>
+    <text x="64" y="516" class="s">├── init                        ← sdroot/init (versão versionada)</text>
+    <text x="64" y="540" class="s">├── root/</text>
+    <text x="86" y="560" class="sm">battery-web.py · battery.py · health-monitor.py</text>
+    <text x="86" y="578" class="sm">sntp-sync.py · system-action.sh · start-gui.sh …</text>
+    <text x="86" y="596" class="sm">.ssh/authorized_keys · .vnc/passwd (*)</text>
+    <text x="64" y="620" class="s">├── opt/AdGuardHome/           ← binário + AdGuardHome.yaml (*)</text>
+    <text x="64" y="642" class="s">├── etc/                        ← wpa_supplicant.conf · dropbear/ · lighttpd/ (*)</text>
+    <text x="64" y="664" class="s">├── srv/share/                  ← pasta do WebDAV</text>
+    <text x="64" y="684" class="s">├── swapfile (512 MB)           ├── var/lib/tailscale/ (*)</text>
+  </g>
+
+  <!-- required ignored list -->
+  <rect x="680" y="340" width="480" height="350" rx="16" class="panel"/>
+  <text x="702" y="372" class="th">FORA DO GIT, MAS NECESSÁRIO NO CARTÃO</text>
+  <text x="702" y="402" class="s">Artefatos de boot</text>
+  <text x="702" y="422" class="sm">zImage + DTB compilados e U-Boot SD (binários de build)</text>
+  <text x="702" y="448" class="s">Rootfs completo</text>
+  <text x="702" y="468" class="sm">Alpine armv7 + pacotes apk (Xorg, XFCE, lighttpd, tailscale…)</text>
+  <text x="702" y="494" class="s">Credenciais e configs pessoais</text>
+  <text x="702" y="514" class="sm">wpa_supplicant.conf, authorized_keys, shadow, chaves dropbear,</text>
+  <text x="702" y="532" class="sm">webdav.conf + webdav.htdigest, .vnc/passwd, AdGuardHome.yaml</text>
+  <text x="702" y="558" class="s">Estado e dados de serviços</text>
+  <text x="702" y="578" class="sm">/var/lib/tailscale/tailscaled.state, /opt/AdGuardHome/data</text>
+  <text x="702" y="604" class="s">Módulos opcionais</text>
+  <text x="702" y="624" class="sm">WAD do Freedoom + doomgeneric-web · wallpaper.png</text>
+  <text x="702" y="650" class="key">Todos esses itens são explicados no passo a passo do README.</text>
+</svg>

@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 430" font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#4cc9f0"/>
+    </marker>
+    <style>
+      .bg{fill:#0b1219}
+      .step{fill:#111c27;stroke:#294358;stroke-width:1.5}
+      .hot{fill:#12231d;stroke:#2b6a4c;stroke-width:1.5}
+      .ttl{fill:#f2f7fb;font-size:24px;font-weight:700}
+      .sub{fill:#8ea3b6;font-size:13px}
+      .n{fill:#4cc9f0;font-size:12px;font-weight:700;letter-spacing:1px}
+      .s{fill:#e8f1f8;font-size:15px;font-weight:600}
+      .sm{fill:#8ea3b6;font-size:12px}
+      .edge{stroke:#4cc9f0;stroke-width:2;fill:none;marker-end:url(#arr)}
+    </style>
+  </defs>
+
+  <rect width="1200" height="430" class="bg"/>
+  <text x="40" y="46" class="ttl">Sequência de boot — do cartão ao portal</text>
+  <text x="40" y="70" class="sub">Inserindo o microSD e ligando o aparelho, o BROM do A13 dá preferência ao cartão antes da NAND.</text>
+
+  <rect x="40" y="110" width="200" height="150" rx="14" class="step"/>
+  <text x="58" y="138" class="n">1 · BROM A13</text>
+  <text x="58" y="166" class="s">Lê o microSD</text>
+  <text x="58" y="188" class="sm">mmc0 tem prioridade</text>
+  <text x="58" y="206" class="sm">sobre a NAND</text>
+  <text x="58" y="224" class="sm">sem apertar botão</text>
+  <text x="58" y="242" class="sm">NAND não é escrita</text>
+
+  <path d="M240 185 L 280 185" class="edge"/>
+
+  <rect x="285" y="110" width="200" height="150" rx="14" class="step"/>
+  <text x="303" y="138" class="n">2 · U-BOOT</text>
+  <text x="303" y="166" class="s">Offset 8 KiB</text>
+  <text x="303" y="188" class="sm">carrega do ext4:</text>
+  <text x="303" y="206" class="sm">/boot/zImage</text>
+  <text x="303" y="224" class="sm">/boot/sun5i-…dtb</text>
+  <text x="303" y="242" class="sm">bootz com root=/dev/mmcblk0p1</text>
+
+  <path d="M485 185 L 525 185" class="edge"/>
+
+  <rect x="530" y="110" width="200" height="150" rx="14" class="step"/>
+  <text x="548" y="138" class="n">3 · LINUX 6.12.4</text>
+  <text x="548" y="166" class="s">Kernel + rootfs</text>
+  <text x="548" y="188" class="sm">firmware Wi-Fi embutido</text>
+  <text x="548" y="206" class="sm">g_serial → ttyGS0</text>
+  <text x="548" y="224" class="sm">monta ext4 rw</text>
+  <text x="548" y="242" class="sm">executa /init</text>
+
+  <path d="M730 185 L 770 185" class="edge"/>
+
+  <rect x="775" y="110" width="190" height="150" rx="14" class="step"/>
+  <text x="793" y="138" class="n">4 · /INIT</text>
+  <text x="793" y="166" class="s">Rede e relógio</text>
+  <text x="793" y="188" class="sm">wpa_supplicant + IP fixo</text>
+  <text x="793" y="206" class="sm">SNTP antes do AdGuard</text>
+  <text x="793" y="224" class="sm">swapon /swapfile</text>
+  <text x="793" y="242" class="sm">serviços em background</text>
+
+  <path d="M965 185 L 1005 185" class="edge"/>
+
+  <rect x="1010" y="110" width="150" height="150" rx="14" class="hot"/>
+  <text x="1028" y="138" class="n">5 · SERVIÇOS</text>
+  <text x="1028" y="166" class="s">No ar</text>
+  <text x="1028" y="188" class="sm">AdGuard :53/:3000</text>
+  <text x="1028" y="206" class="sm">Portal :8082</text>
+  <text x="1028" y="224" class="sm">WebDAV :8083</text>
+  <text x="1028" y="242" class="sm">SSH :22 · Tailscale</text>
+
+  <!-- bottom notes -->
+  <rect x="40" y="292" width="1120" height="102" rx="14" class="step"/>
+  <text x="62" y="320" class="s">Pontos de atenção</text>
+  <text x="62" y="344" class="sm">• O relógio não tem RTC: o SNTP roda antes do AdGuard para evitar que o relógio em 1970 apague as estatísticas.</text>
+  <text x="62" y="364" class="sm">• AdGuard leva ~25–40 s para o DNS :53 voltar após iniciar (carrega filtros do SD). GUI e Doom só sobem pelos botões do portal.</text>
+  <text x="62" y="384" class="sm">• Sem host USB conectado, o /init não escreve no console serial (evita travar o boot só na bateria).</text>
+</svg>

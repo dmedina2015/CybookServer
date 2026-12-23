@@ -48,6 +48,7 @@
 
 # Capturas de tela, QR codes e wallpapers (podem conter IP/SSID/hostname)
 *.png
+!docs/img/*.png
 *.jpg
 *.jpeg
 *.webp
