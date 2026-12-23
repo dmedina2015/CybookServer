@@ -1,0 +1,8 @@
+prog "Terminal (LXTerminal)" lxterminal lxterminal
+prog "XTerm" xterm xterm
+prog "Arquivos (PCManFM)" pcmanfm pcmanfm /root
+prog "Editor (Mousepad)" mousepad mousepad
+prog "Calculadora (Galculator)" galculator galculator
+separator
+prog "Reiniciar" reboot reboot
+prog "Desligar" poweroff poweroff

@@ -1,0 +1,25 @@
+[Configuration]
+ColorForeground=#e7eef6
+ColorBackground=#0c1117
+ColorCursorForeground=#0c1117
+ColorCursorUseDefault=FALSE
+ColorCursor=#4cc9f0
+ColorSelectionUseDefault=FALSE
+ColorSelectionBackground=#1d3a4a
+ColorSelection=#e7eef6
+ColorPalette=#1c2430;:#e5484d;:#39c177;:#f1a53a;:#4c8ff0;:#c06cf0;:#4cc9f0;:#e7eef6;:#65798d;:#ff6b70;:#6fe3a5;:#ffc46b;:#78b0ff;:#db9bff;:#7fdfff;:#ffffff
+FontName=DejaVu Sans Mono 10
+MiscAlwaysShowTabs=FALSE
+MiscBell=FALSE
+MiscBoldDefault=FALSE
+MiscConfirmClose=TRUE
+MiscCursorBlinks=TRUE
+MiscCursorShape=TERMINAL_CURSOR_SHAPE_BLOCK
+MiscInheritGeometry=FALSE
+MiscMenubarDefault=TRUE
+MiscMouseAutohide=FALSE
+MiscToolbarDefault=FALSE
+MiscUseShiftArrowsToScroll=FALSE
+ScrollingBar=TERMINAL_SCROLLBAR_LEFT
+ScrollingLines=3000
+TitleMode=TERMINAL_TITLE_REPLACE

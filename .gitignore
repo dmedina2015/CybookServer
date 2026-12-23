@@ -1,0 +1,78 @@
+# ============================================================
+# Segredos, credenciais e dados pessoais (NUNCA versionar)
+# ============================================================
+
+# Chaves SSH e arquivos de segredo
+/cybook_key
+/cybook_key.pub
+*.key
+*.pem
+*.p12
+*.pfx
+/webdav-password.txt
+.env
+.env.*
+!.env.example
+/secrets/
+/private/
+
+# Notas pessoais, logs e dumps de memoria
+/NOTES.md
+*.log
+*.err
+/ramoops*
+
+# Configuracoes com credenciais ou dados da minha rede
+/ddns/
+/webdav/
+/wireguard/
+/adguard/*
+!/adguard/import_filters.py
+/sdroot/*
+!/sdroot/init
+
+# Rootfs, initramfs e fontes/builds grandes (nao cabem no repo)
+/initramfs/
+/linux/
+/firmware/
+/nand/
+/fcc/
+/bookeen-kernel/
+/bookeen-uboot/
+/sunxi-tools/
+/u-boot/
+/.venv*/
+/venv/
+/sdroot.tar.gz
+/axp209.pdf
+
+# Capturas de tela, QR codes e wallpapers (podem conter IP/SSID/hostname)
+*.png
+*.jpg
+*.jpeg
+*.webp
+/gui/stage/
+
+# ============================================================
+# Build, binarios e temporarios
+# ============================================================
+__pycache__/
+*.py[cod]
+*.bin
+*.dtb
+/usbhost/dtb.*
+*.img
+*.iso
+*.cpio*
+*.tar*
+*.tgz
+*.zip
+*.bak
+*.orig
+*.rej
+*.pre-*
+*.post-*
+*.swp
+*~
+.DS_Store
+._*

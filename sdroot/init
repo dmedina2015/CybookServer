@@ -1,0 +1,120 @@
+#!/bin/busybox sh
+export PATH=/sbin:/usr/sbin:/bin:/usr/bin
+# IMPORTANTE: nao escrever em /dev/console (ttyGS0) antes dos servicos subirem.
+# Sem host USB conectado, escrita/abertura do console serial bloqueia o /init
+# (foi o que atrasava/inibia Wi-Fi, AdGuard e portal quando bootava so na bateria).
+exec >/dev/null 2>&1
+/bin/busybox --install -s
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs dev /dev 2>/dev/null
+mkdir -p /dev/pts /tmp /run /var/run /var/log /var/run/wpa_supplicant /root/.ssh /etc/dropbear
+mount -t devpts devpts /dev/pts
+mount -t tmpfs tmpfs /tmp
+mount -t tmpfs tmpfs /run
+ln -sf /proc/mounts /etc/mtab
+exec >/dev/kmsg 2>&1
+
+# Configuracao de rede (edite conforme a sua rede ou passe via /etc/cybook.conf)
+CYBOOK_HOSTNAME="${CYBOOK_HOSTNAME:-cybook}"
+CYBOOK_IP="${CYBOOK_IP:-192.168.1.50}"
+CYBOOK_NETMASK="${CYBOOK_NETMASK:-255.255.255.0}"
+CYBOOK_GW="${CYBOOK_GW:-192.168.1.1}"
+# Host que recebe um datagrama UDP "CYBOOK-IP <ip>" na porta 9999 (opcional; vazio desativa)
+CYBOOK_NOTIFY_HOST="${CYBOOK_NOTIFY_HOST:-}"
+
+hostname "$CYBOOK_HOSTNAME" 2>/dev/null
+ifconfig lo up 2>/dev/null
+
+# SSH com chave de host fixa em /etc/dropbear (dropbear_key pre-gerada)
+chown -R root:root /root 2>/dev/null
+chmod 700 /root /root/.ssh 2>/dev/null
+chmod 600 /root/.ssh/authorized_keys 2>/dev/null
+[ -f /etc/shadow ] && chown root:root /etc/shadow && chmod 640 /etc/shadow 2>/dev/null
+chmod 600 /etc/dropbear/*host_key 2>/dev/null
+dropbear -F -E -p 22 > /tmp/dropbear.log 2>&1 &
+
+echo "CYBOOK-INIT-READY" > /dev/kmsg
+echo "=== Cybook Muse Linux (SD) ===" > /dev/kmsg
+uname -a > /dev/kmsg
+
+# Wi-Fi (RTL8188EU -> wlan0)
+# fallback: se o probe do rtl8xxxu falhou antes do rootfs montar, re-bind agora
+i=0
+while [ ! -e /sys/class/net/wlan0 ] && [ $i -lt 20 ]; do
+  [ $i -eq 0 ] && echo "1-1:1.0" > /sys/bus/usb/drivers/rtl8xxxu/bind 2>/dev/null
+  sleep 0.25
+  i=$((i+1))
+done
+ifconfig wlan0 up 2>/dev/null
+wpa_supplicant -B -D nl80211 -i wlan0 -c /etc/wpa_supplicant.conf > /tmp/wpa.log 2>&1
+i=0
+while [ $i -lt 30 ]; do
+  iw dev wlan0 link 2>/dev/null | grep -q '^Connected' && break
+  sleep 1
+  i=$((i+1))
+done
+# IP fixo do Cybook (nao depende do DHCP do roteador)
+ifconfig wlan0 "$CYBOOK_IP" netmask "$CYBOOK_NETMASK" up
+route add default gw "$CYBOOK_GW" 2>/dev/null
+echo "nameserver 1.1.1.1" > /etc/resolv.conf
+echo "nameserver 8.8.8.8" >> /etc/resolv.conf
+ifconfig wlan0 > /dev/kmsg 2>&1
+
+# registra IP no kmsg e avisa um host opcional (nao bloqueia)
+CYBIP=$(ifconfig wlan0 2>/dev/null | awk '$1=="inet" && $2 ~ /^addr:/ {sub("addr:","",$2); print $2; exit}')
+[ -n "$CYBIP" ] || CYBIP=$(ifconfig wlan0 2>/dev/null | awk '$1=="inet" {sub("addr:","",$2); print $2; exit}')
+if [ -n "$CYBIP" ]; then
+  echo "CYBOOK-IP $CYBIP" > /dev/kmsg
+  if [ -n "$CYBOOK_NOTIFY_HOST" ]; then
+    (echo "CYBOOK-IP $CYBIP" | nc -w 1 "$CYBOOK_NOTIFY_HOST" 9999 2>/dev/null) &
+  fi
+fi
+
+# Relogio via SNTP (sem RTC) ANTES do AdGuard:
+# com o relogio em 1970 o AdGuard v1.0.x calcula id=0 e deleteOldUnits()
+# estoura o uint32, apagando todo o historico do stats.db a cada boot.
+for i in 1 2 3; do
+  [ -x /root/sntp-sync.py ] && python3 /root/sntp-sync.py >> /root/sntp-sync.log 2>&1 && break
+  sleep 1
+done
+date -u > /dev/kmsg
+
+# Tailscale (VPN overlay atras de CGNAT, sem port forward)
+# userspace-networking: kernel sem netfilter/nftables; servicos expostos via tailscale serve --tcp
+mkdir -p /var/lib/tailscale /var/run/tailscale
+if [ -x /usr/sbin/tailscaled ]; then
+  GOMEMLIMIT=48MiB GOGC=50 /usr/sbin/tailscaled --tun=userspace-networking --state=/var/lib/tailscale/tailscaled.state --socket=/var/run/tailscale/tailscaled.sock --port=41641 --no-logs-no-support >> /root/tailscale.log 2>&1 < /dev/null &
+fi
+
+# swap em arquivo no SD (necessario para o AdGuard carregar as listas grandes)
+if [ -f /swapfile ] && ! grep -q "/swapfile" /proc/swaps 2>/dev/null; then
+  swapon /swapfile 2>/dev/null
+fi
+
+# AdGuard Home (DNS :53, UI http://$CYBOOK_IP:3000)
+# So inicia com relogio valido para nao apagar as estatisticas (ver acima).
+if [ "$(date +%Y)" -ge 2025 ]; then
+  if [ -x /opt/AdGuardHome/AdGuardHome ]; then
+    ( cd /opt/AdGuardHome && ./AdGuardHome -w /opt/AdGuardHome -c /opt/AdGuardHome/AdGuardHome.yaml --no-check-update --pidfile /tmp/adguard.pid > /tmp/adguard.log 2>&1 ) &
+  fi
+else
+  echo "AVISO: relogio invalido ($(date)); AdGuard NAO iniciado para preservar stats.db" > /dev/kmsg
+fi
+
+# Monitor de bateria (AXP209 via /dev/i2c-0) - http://$CYBOOK_IP:8082
+[ -x /root/battery-web.py ] && (python3 /root/battery-web.py > /tmp/battery-web.log 2>&1 &)
+
+# Monitor persistente: bateria/saude (30s) e CPU/mem/swap (15min, rotacao 5 dias)
+[ -x /root/health-monitor.py ] && (python3 /root/health-monitor.py >> /root/health-monitor.err 2>&1 &)
+
+# WebDAV (lighttpd) - http://$CYBOOK_IP:8083/ (pasta /srv/share)
+if [ -x /usr/sbin/lighttpd ] && [ -f /etc/lighttpd/webdav.conf ]; then
+  /usr/sbin/lighttpd -f /etc/lighttpd/webdav.conf
+fi
+
+# console USB (g_serial) se abrivel; senao mantem o init vivo
+if sh -c 'exec 3</dev/console' 2>/dev/null; then
+  exec /bin/sh -i < /dev/console > /dev/console 2>&1
+fi
+while true; do sleep 3600; done

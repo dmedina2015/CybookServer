@@ -1,0 +1,2 @@
+#=uEnv
+bootcmd=fastboot usb 0
