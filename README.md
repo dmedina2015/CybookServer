@@ -7,6 +7,8 @@
 ![Hardware](https://img.shields.io/badge/hardware-Cybook%20Muse%20%2F%20Saraiva%20Lev-2b6a4c)
 [![License: GPL v3+](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 
+<p align="center"><img src="docs/img/cybook-hero.svg" width="300" alt="Cybook Muse / Saraiva Lev running Linux"></p>
+
 Turns the **Bookeen Cybook Muse (Saraiva Lev, CYBOY4S-SA)** e-reader into a persistent Linux server running from a **microSD card**, **without writing to or erasing the original NAND**. Remove the card and the device is a normal e-reader again.
 
 ![Health Dashboard portal](docs/img/portal-painel.png)
