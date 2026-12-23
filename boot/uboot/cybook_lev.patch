@@ -1,0 +1,428 @@
+diff --git a/arch/arm/dts/sun5i-a13-olinuxino-micro.dts b/arch/arm/dts/sun5i-a13-olinuxino-micro.dts
+index bfe1075e..9f2be5c7 100644
+--- a/arch/arm/dts/sun5i-a13-olinuxino-micro.dts
++++ b/arch/arm/dts/sun5i-a13-olinuxino-micro.dts
+@@ -91,7 +91,6 @@
+ &mmc0 {
+ 	vmmc-supply = <&reg_vcc3v3>;
+ 	bus-width = <4>;
+-	cd-gpios = <&pio 6 0 GPIO_ACTIVE_LOW>; /* PG0 */
+ 	status = "okay";
+ };
+ 
+diff --git a/board/sunxi/board.c b/board/sunxi/board.c
+index 824c322a..23c70b62 100644
+--- a/board/sunxi/board.c
++++ b/board/sunxi/board.c
+@@ -12,6 +12,7 @@
+ 
+ #include <clock_legacy.h>
+ #include <dm.h>
++#include <usb.h>
+ #include <env.h>
+ #include <hang.h>
+ #include <image.h>
+@@ -51,6 +52,8 @@
+ #include <asm/setup.h>
+ #include <status_led.h>
+ 
++char dbg_pad[24000] = { 0x41 };
++
+ DECLARE_GLOBAL_DATA_PTR;
+ 
+ void i2c_init_board(void)
+@@ -188,6 +191,7 @@ enum env_location env_get_location(enum env_operation op, int prio)
+ /* called only from U-Boot proper */
+ int board_init(void)
+ {
++	dbg_pad[1] = 0x42;
+ 	__maybe_unused int id_pfr1, ret;
+ 
+ 	gd->bd->bi_boot_params = (PHYS_SDRAM_0 + 0x100);
+@@ -281,7 +285,7 @@ int dram_init(void)
+ 	return 0;
+ }
+ 
+-#if defined(CONFIG_NAND_SUNXI) && defined(CONFIG_XPL_BUILD)
++#if defined(CONFIG_NAND_SUNXI) && defined(CONFIG_XPL_BUILD) && defined(CONFIG_SPL_NAND_SUPPORT)
+ static void nand_pinmux_setup(void)
+ {
+ 	unsigned int pin;
+@@ -643,9 +647,29 @@ void sunxi_board_init(void)
+ }
+ #endif /* CONFIG_XPL_BUILD */
+ 
++#if defined(CONFIG_USB_GADGET) && !defined(CONFIG_DM_USB_GADGET)
++int board_usb_init(int index, enum usb_init_type init)
++{
++	struct udevice *dev;
++	int ret;
++
++	ret = uclass_get_device(UCLASS_USB_GADGET_GENERIC, index, &dev);
++	printf("DBGBOARD board_usb_init(%d) -> %d\n", index, ret);
++	return ret;
++}
++
++int board_usb_cleanup(int index, enum usb_init_type init)
++{
++	return 0;
++}
++#endif
++
+ #ifdef CONFIG_USB_GADGET
+ int g_dnl_board_usb_cable_connected(void)
+ {
++	/* Cybook Muse bench: VBUS detect pins are unknown, assume cable is present */
++	return 1;
++
+ 	struct udevice *dev;
+ 	struct phy phy;
+ 	int ret;
+diff --git a/cmd/nand.c b/cmd/nand.c
+index 5a328e0a..9a45c6ef 100644
+--- a/cmd/nand.c
++++ b/cmd/nand.c
+@@ -519,6 +519,8 @@ static int do_nand(struct cmd_tbl *cmdtp, int flag, int argc,
+ 
+ 	cmd = argv[1];
+ 
++	nand_init();
++
+ 	/* Only "dump" is repeatable. */
+ 	if (repeat && strcmp(cmd, "dump"))
+ 		return 0;
+diff --git a/common/board_r.c b/common/board_r.c
+index 88dc756b..80367a3d 100644
+--- a/common/board_r.c
++++ b/common/board_r.c
+@@ -374,9 +374,7 @@ static int initr_flash(void)
+ /* go init the NAND */
+ static int initr_nand(void)
+ {
+-	puts("NAND:  ");
+-	nand_init();
+-	printf("%lu MiB\n", nand_size() / 1024);
++	/* NAND init deferred until a nand command is used */
+ 	return 0;
+ }
+ #endif
+diff --git a/drivers/mtd/nand/raw/Kconfig b/drivers/mtd/nand/raw/Kconfig
+index 609bdffb..6fea4c47 100644
+--- a/drivers/mtd/nand/raw/Kconfig
++++ b/drivers/mtd/nand/raw/Kconfig
+@@ -451,9 +451,6 @@ config NAND_SUNXI
+ 	default ARCH_SUNXI
+ 	depends on MACH_SUN4I || MACH_SUN5I || MACH_SUN7I || MACH_SUN8I
+ 	select SYS_NAND_SELF_INIT
+-	select SYS_NAND_U_BOOT_LOCATIONS
+-	select SPL_NAND_SUPPORT
+-	select SPL_SYS_NAND_SELF_INIT
+ 	imply CMD_NAND
+ 	help
+ 	  Enable support for NAND. This option enables the standard and
+diff --git a/drivers/mtd/nand/raw/nand_ids.c b/drivers/mtd/nand/raw/nand_ids.c
+index 4f46378f..647ccdc4 100644
+--- a/drivers/mtd/nand/raw/nand_ids.c
++++ b/drivers/mtd/nand/raw/nand_ids.c
+@@ -57,6 +57,10 @@ struct nand_flash_dev nand_flash_ids[] = {
+ 		{ .id = {0xad, 0xd7, 0x94, 0xda, 0x74, 0xc3} },
+ 		  SZ_8K, SZ_4K, SZ_2M, NAND_NEED_SCRAMBLING, 6, 640,
+ 		  NAND_ECC_INFO(40, SZ_1K), 0 },
++	{"H27UBG8T2CTR-BC 32G 3.3V 8-bit",
++		{ .id = {0xad, 0xd7, 0x94, 0x91, 0x60, 0x44} },
++		  SZ_8K, SZ_4K, SZ_2M, NAND_NEED_SCRAMBLING, 6, 640,
++		  NAND_ECC_INFO(24, SZ_1K), 0 },
+ 	{"H27UCG8T2ATR-BC 64G 3.3V 8-bit",
+ 		{ .id = {0xad, 0xde, 0x94, 0xda, 0x74, 0xc4} },
+ 		  SZ_8K, SZ_8K, SZ_2M, NAND_NEED_SCRAMBLING, 6, 640,
+diff --git a/drivers/mtd/nand/raw/sunxi_nand.c b/drivers/mtd/nand/raw/sunxi_nand.c
+index 34197bb0..436e8774 100644
+--- a/drivers/mtd/nand/raw/sunxi_nand.c
++++ b/drivers/mtd/nand/raw/sunxi_nand.c
+@@ -1704,9 +1704,20 @@ static int sunxi_nand_chip_init(struct udevice *dev, struct sunxi_nfc *nfc,
+ 	nand->read_byte = sunxi_nfc_read_byte;
+ 
+ 	mtd = nand_to_mtd(nand);
++	printf("DBGNAND scan_ident...\n");
+ 	ret = nand_scan_ident(mtd, nsels, NULL);
++	printf("DBGNAND scan_ident=%d\n", ret);
+ 	if (ret)
+ 		return ret;
++	printf("DBGNAND writesize=%u oobsize=%u erasesize=%u step_ds=%u strength_ds=%u ecc.mode=%u ecc.size=%u ecc.strength=%u\n",
++	       mtd->writesize, mtd->oobsize, mtd->erasesize,
++	       nand->ecc_step_ds, nand->ecc_strength_ds,
++	       nand->ecc.mode, nand->ecc.size, nand->ecc.strength);
++	printf("DBGNAND id=%02x %02x %02x %02x %02x %02x %02x %02x len=%d name=%s\n",
++	       nand->id.data[0], nand->id.data[1], nand->id.data[2],
++	       nand->id.data[3], nand->id.data[4], nand->id.data[5],
++	       nand->id.data[6], nand->id.data[7], nand->id.len,
++	       mtd->name ? mtd->name : "(null)");
+ 
+ 	if (nand->bbt_options & NAND_BBT_USE_FLASH)
+ 		nand->bbt_options |= NAND_BBT_NO_OOB;
+@@ -1716,19 +1727,25 @@ static int sunxi_nand_chip_init(struct udevice *dev, struct sunxi_nfc *nfc,
+ 
+ 	nand->options |= NAND_SUBPAGE_READ;
+ 
++	printf("DBGNAND timings...\n");
+ 	ret = sunxi_nand_chip_init_timings(nfc, chip);
++	printf("DBGNAND timings=%d\n", ret);
+ 	if (ret) {
+ 		dev_err(dev, "could not configure chip timings: %d\n", ret);
+ 		return ret;
+ 	}
+ 
++	printf("DBGNAND ecc_init...\n");
+ 	ret = sunxi_nand_ecc_init(mtd, &nand->ecc);
++	printf("DBGNAND ecc_init=%d\n", ret);
+ 	if (ret) {
+ 		dev_err(dev, "ECC init failed: %d\n", ret);
+ 		return ret;
+ 	}
+ 
++	printf("DBGNAND scan_tail...\n");
+ 	ret = nand_scan_tail(mtd);
++	printf("DBGNAND scan_tail=%d\n", ret);
+ 	if (ret) {
+ 		dev_err(dev, "nand_scan_tail failed: %d\n", ret);
+ 		return ret;
+@@ -1788,6 +1805,7 @@ static int sunxi_nand_probe(struct udevice *dev)
+ 	INIT_LIST_HEAD(&nfc->chips);
+ 
+ 	nfc->regs = dev_read_addr_ptr(dev);
++	printf("DBGNAND probe start regs=%p\n", nfc->regs);
+ 	if (!nfc->regs)
+ 		return -EINVAL;
+ 
+@@ -1800,10 +1818,13 @@ static int sunxi_nand_probe(struct udevice *dev)
+ 		clk_enable_bulk(&clk_bulk);
+ 
+ 	ret = sunxi_nfc_rst(nfc);
++	printf("DBGNAND nfc_rst=%d\n", ret);
+ 	if (ret)
+ 		return ret;
+ 
++	printf("DBGNAND chips_init...\n");
+ 	ret = sunxi_nand_chips_init(dev, nfc);
++	printf("DBGNAND chips_init=%d\n", ret);
+ 	if (ret) {
+ 		dev_err(dev, "failed to init nand chips\n");
+ 		return ret;
+diff --git a/drivers/phy/allwinner/phy-sun4i-usb.c b/drivers/phy/allwinner/phy-sun4i-usb.c
+index b9306c9a..f05baf0f 100644
+--- a/drivers/phy/allwinner/phy-sun4i-usb.c
++++ b/drivers/phy/allwinner/phy-sun4i-usb.c
+@@ -467,13 +467,18 @@ static int sun4i_usb_phy_probe(struct udevice *dev)
+ 	struct sun4i_usb_phy_data *data = dev_get_priv(dev);
+ 	int i, ret;
+ 
++	printf("DBGPHY probe %s\n", dev->name);
+ 	data->cfg = (const struct sun4i_usb_phy_cfg *)dev_get_driver_data(dev);
+-	if (!data->cfg)
++	if (!data->cfg) {
++		printf("DBGPHY no cfg\n");
+ 		return -EINVAL;
++	}
+ 
+ 	data->base = (void __iomem *)dev_read_addr_name_ptr(dev, "phy_ctrl");
+-	if (!data->base)
++	if (!data->base) {
++		printf("DBGPHY no base\n");
+ 		return -EINVAL;
++	}
+ 
+ 	device_get_supply_regulator(dev, "usb0_vbus_power-supply",
+ 				    &data->vbus_power_supply);
+@@ -489,9 +494,12 @@ static int sun4i_usb_phy_probe(struct udevice *dev)
+ 
+ 		ret = dm_gpio_lookup_name(info->gpio_vbus, &phy->gpio_vbus);
+ 		if (ret == 0) {
++			printf("DBGPHY vbus gpio %s found\n", info->gpio_vbus);
+ 			ret = dm_gpio_request(&phy->gpio_vbus, "usb_vbus");
+-			if (ret)
++			if (ret) {
++				printf("DBGPHY request vbus gpio failed %d\n", ret);
+ 				return ret;
++			}
+ 			ret = dm_gpio_set_dir_flags(&phy->gpio_vbus,
+ 						    GPIOD_IS_OUT);
+ 			if (ret)
+@@ -532,7 +540,7 @@ static int sun4i_usb_phy_probe(struct udevice *dev)
+ 
+ 		ret = clk_get_by_name(dev, name, &phy->clocks);
+ 		if (ret) {
+-			dev_err(dev, "failed to get usb%d_phy clock phandle\n", i);
++			printf("DBGPHY clk_get_by_name(%s) failed %d\n", name, ret);
+ 			return ret;
+ 		}
+ 
+@@ -548,21 +556,23 @@ static int sun4i_usb_phy_probe(struct udevice *dev)
+ 		snprintf(name, sizeof(name), "usb%d_reset", i);
+ 		ret = reset_get_by_name(dev, name, &phy->resets);
+ 		if (ret) {
+-			dev_err(dev, "failed to get usb%d_reset reset phandle\n", i);
++			printf("DBGPHY reset_get_by_name(%s) failed %d\n", name, ret);
+ 			return ret;
+ 		}
+ 
+ 		if (i || data->cfg->phy0_dual_route) {
+ 			snprintf(name, sizeof(name), "pmu%d", i);
+ 			phy->pmu = (void __iomem *)dev_read_addr_name_ptr(dev, name);
+-			if (!phy->pmu)
++			if (!phy->pmu) {
++				printf("DBGPHY no pmu %s\n", name);
+ 				return -EINVAL;
++			}
+ 		}
+ 
+ 		phy->id = i;
+ 	};
+ 
+-	debug("Allwinner Sun4I USB PHY driver loaded\n");
++	printf("DBGPHY probe done\n");
+ 	return 0;
+ }
+ 
+diff --git a/drivers/phy/phy-uclass.c b/drivers/phy/phy-uclass.c
+index 777d952b..0e6d4307 100644
+--- a/drivers/phy/phy-uclass.c
++++ b/drivers/phy/phy-uclass.c
+@@ -138,22 +138,22 @@ int generic_phy_get_by_index_nodev(ofnode node, int index, struct phy *phy)
+ 	ret = ofnode_parse_phandle_with_args(node, "phys", "#phy-cells", 0,
+ 					     index, &args);
+ 	if (ret) {
+-		debug("%s: dev_read_phandle_with_args failed: err=%d\n",
+-		      __func__, ret);
++		printf("DBGPHYU parse phy failed %d\n", ret);
+ 		return ret;
+ 	}
+ 
+ 	ret = uclass_get_device_by_ofnode(UCLASS_PHY, args.node, &phydev);
+ 	if (ret) {
+-		debug("%s: uclass_get_device_by_ofnode failed: err=%d\n",
+-		      __func__, ret);
++		printf("DBGPHYU get phy dev failed %d, try parent\n", ret);
+ 
+ 		/* Check if args.node's parent is a PHY provider */
+ 		ret = uclass_get_device_by_ofnode(UCLASS_PHY,
+ 						  ofnode_get_parent(args.node),
+ 						  &phydev);
+-		if (ret)
++		if (ret) {
++			printf("DBGPHYU get parent phy dev failed %d\n", ret);
+ 			return ret;
++		}
+ 
+ 		/* insert phy idx at first position into args array */
+ 		for (i = args.args_count; i >= 1 ; i--)
+@@ -172,9 +172,10 @@ int generic_phy_get_by_index_nodev(ofnode node, int index, struct phy *phy)
+ 	else
+ 		ret = generic_phy_xlate_offs_flags(phy, &args);
+ 	if (ret) {
+-		debug("of_xlate() failed: %d\n", ret);
++		printf("DBGPHYU of_xlate failed %d\n", ret);
+ 		goto err;
+ 	}
++	printf("DBGPHYU ok phy id %lu\n", phy->id);
+ 
+ 	if (CONFIG_IS_ENABLED(DM_REGULATOR)) {
+ 		ret = device_get_supply_regulator(phydev, "phy-supply",
+diff --git a/drivers/serial/serial-uclass.c b/drivers/serial/serial-uclass.c
+index a08678dd..9d187e46 100644
+--- a/drivers/serial/serial-uclass.c
++++ b/drivers/serial/serial-uclass.c
+@@ -242,11 +242,23 @@ static void _serial_flush(struct udevice *dev)
+ 		;
+ }
+ 
++#define DBG_LOG_ADDR 0x41000000UL
++#define DBG_LOG_SIZE 0x10000
++static unsigned int dbg_log_pos;
++static void dbg_log_putc(char c)
++{
++	volatile char *p = (volatile char *)DBG_LOG_ADDR;
++
++	if (dbg_log_pos < DBG_LOG_SIZE - 1)
++		p[dbg_log_pos++] = c;
++}
++
+ static void _serial_putc(struct udevice *dev, char ch)
+ {
+ 	struct dm_serial_ops *ops = serial_get_ops(dev);
+ 	int err;
+ 
++	dbg_log_putc(ch);
+ 	if (ch == '\n')
+ 		_serial_putc(dev, '\r');
+ 
+diff --git a/drivers/usb/musb-new/sunxi.c b/drivers/usb/musb-new/sunxi.c
+index b577ba41..6d7e97e9 100644
+--- a/drivers/usb/musb-new/sunxi.c
++++ b/drivers/usb/musb-new/sunxi.c
+@@ -461,7 +461,7 @@ static int musb_usb_probe(struct udevice *dev)
+ 
+ 	ret = generic_phy_get_by_name(dev, "usb", &glue->phy);
+ 	if (ret) {
+-		pr_err("failed to get usb PHY\n");
++		printf("DBGMUSB get phy failed %d\n", ret);
+ 		return ret;
+ 	}
+ 
+diff --git a/include/configs/sunxi-common.h b/include/configs/sunxi-common.h
+index b29a25d5..1fd01d6f 100644
+--- a/include/configs/sunxi-common.h
++++ b/include/configs/sunxi-common.h
+@@ -244,6 +244,13 @@
+ 
+ #include <config_distro_bootcmd.h>
+ 
++#ifdef CONFIG_USB_FUNCTION_ACM
++#define CONSOLE_STDIN_SETTINGS \
++	"stdin=usbacm,serial\0"
++#define CONSOLE_STDOUT_SETTINGS \
++	"stdout=usbacm,serial\0" \
++	"stderr=usbacm,serial\0"
++#else
+ #ifdef CONFIG_USB_KEYBOARD
+ #define CONSOLE_STDIN_SETTINGS \
+ 	"stdin=serial,usbkbd\0"
+@@ -261,6 +268,7 @@
+ 	"stdout=serial\0" \
+ 	"stderr=serial\0"
+ #endif
++#endif
+ 
+ #define PARTS_DEFAULT \
+ 	"name=loader1,start=8k,size=32k,uuid=${uuid_gpt_loader1};" \
+diff --git a/lib/hang.c b/lib/hang.c
+index f3c3c896..89a09a2d 100644
+--- a/lib/hang.c
++++ b/lib/hang.c
+@@ -9,6 +9,8 @@
+ 
+ #include <bootstage.h>
+ #include <hang.h>
++#include <command.h>
++#include <asm/io.h>
+ #include <stdio.h>
+ #include <os.h>
+ 
+@@ -30,6 +32,17 @@ void hang(void)
+ 	bootstage_error(BOOTSTAGE_ID_NEED_RESET);
+ 	if (IS_ENABLED(CONFIG_SANDBOX))
+ 		os_exit(1);
++#if defined(CONFIG_MACH_SUN5I) || defined(CONFIG_MACH_SUN4I) || defined(CONFIG_MACH_SUN7I)
++	{
++		volatile unsigned int *wdt = (volatile unsigned int *)0x01C20C90UL;
++
++		wdt[1] = 0x3;      /* reset enable + enable */
++		wdt[0] = 0x14AF;   /* key + restart */
++		for (;;)
++			wdt[1] = 0x3;
++	}
++#else
+ 	for (;;)
+-		;
++		do_reset(NULL, 0, 0, NULL);
++#endif
+ }

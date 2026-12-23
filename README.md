@@ -8,6 +8,133 @@ The system is **Alpine Linux armv7** with its own **Linux 6.12.4 kernel**, boote
 
 ---
 
+## Quick start: get or build the SD image
+
+### Option A — download a prebuilt image (easiest)
+
+Prebuilt images are attached to [GitHub Releases](../../releases/latest):
+
+- `cybook-lev-sdcard.img.xz` — compressed 3 GiB raw SD card image
+- `cybook-lev-sdcard.img.xz.sha256` — checksum
+
+```bash
+# verify the download
+sha256sum -c cybook-lev-sdcard.img.xz.sha256
+
+# decompress (~3 GiB)
+xz -dk cybook-lev-sdcard.img.xz
+
+# flash to the microSD card (replace /dev/sdX; EVERYTHING on it is erased)
+sudo dd if=cybook-lev-sdcard.img of=/dev/sdX bs=4M status=progress conv=fsync
+sync
+```
+
+On macOS/Windows you can also write `cybook-lev-sdcard.img` with [Raspberry Pi Imager](https://www.raspberrypi.com/software/) ("Use custom image") or [balenaEtcher](https://etcher.balena.io/).
+
+Then go to **First boot** below.
+
+### Option B — build in GitHub Actions (no local setup)
+
+The workflow [`.github/workflows/release-image.yml`](.github/workflows/release-image.yml) builds kernel + DTB + U-Boot + rootfs + raw image on Ubuntu:
+
+- **On a tag:** push a tag such as `v1.0.0` (`git tag v1.0.0 && git push origin v1.0.0`). The workflow creates a GitHub Release and uploads `cybook-lev-sdcard.img.xz` and its `.sha256` as release assets.
+- **Manually:** in GitHub go to **Actions → Build SD card image → Run workflow**. When it finishes, download the `cybook-lev-sdcard-image` artifact.
+
+### Option C — one-command local build (Linux)
+
+Requirements: Debian/Ubuntu (or WSL2) with `sudo` and ~5 GB of free disk. On macOS, use Option B or a Linux VM.
+
+```bash
+sudo apt-get update
+sudo apt-get install -y --no-install-recommends \
+  build-essential bc bison flex libssl-dev libelf-dev libfdt-dev \
+  gcc-arm-linux-gnueabihf gcc-arm-none-eabi binutils-arm-none-eabi \
+  device-tree-compiler swig python3-dev python3-setuptools python3-pyelftools \
+  qemu-user-static binfmt-support e2fsprogs fdisk xz-utils \
+  curl ca-certificates patch bzip2
+sudo update-binfmts --enable qemu-arm
+
+git clone <this-repository> cybook-lev && cd cybook-lev
+sudo -E ./scripts/build-image.sh --output out/cybook-lev-sdcard.img --xz
+```
+
+The script builds the kernel, DTB and U-Boot from the tracked sources/configs in `boot/`, downloads Alpine packages, configures the rootfs, installs the AdGuard Home binary, creates the 512 MB swap file and assembles the raw image (first run takes several minutes; later runs reuse cached downloads and boot artifacts).
+
+Out of the box the image contains **no personal data**. You can bake your own settings with environment variables:
+
+```bash
+export WIFI_SSID="HomeWiFi"
+export WIFI_PASS="my-wifi-password"
+export CYBOOK_IP="192.168.1.50"
+export SSH_PUBKEY_FILE="$HOME/.ssh/id_ed25519.pub"
+sudo -E ./scripts/build-image.sh --xz
+```
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `CYBOOK_HOSTNAME` | `cybook` | Hostname |
+| `CYBOOK_IP` | `192.168.1.50` | Static IP on `wlan0` |
+| `CYBOOK_NETMASK` | `255.255.255.0` | Netmask |
+| `CYBOOK_GW` | `192.168.1.1` | Gateway |
+| `CYBOOK_NOTIFY_HOST` | empty | Optional host receiving UDP `CYBOOK-IP <ip>` on port 9999 |
+| `WIFI_SSID`, `WIFI_PASS` | empty | Creates `/etc/wpa_supplicant.conf` (2.4 GHz only) |
+| `SSH_PUBKEY` / `SSH_PUBKEY_FILE` | empty | Installs `/root/.ssh/authorized_keys` |
+| `ROOT_PASSWORD` | empty | Sets the root password |
+| `VNC_PASS` | empty | Creates `/root/.vnc/passwd` (full image) |
+| `WEBDAV_USER`, `WEBDAV_PASS` | `share`, empty | Creates `/etc/lighttpd/webdav.htdigest` |
+
+Useful flags: `--minimal` (core packages only, no XFCE/Doom build tools), `--no-adguard`, `--image-size-mb N` (default 3072), `--boot-dir DIR` (use prebuilt `zImage`, DTB and `u-boot-sdboot.bin`), `--rebuild-boot`, `--xz`.
+
+> Prefer doing every step by hand or debugging the build? See [docs/MANUAL_BUILD.md](docs/MANUAL_BUILD.md).
+
+---
+
+## First boot
+
+1. Insert the microSD card into the Cybook and power it on normally (no button needed).
+2. Wait ~15–40 s for Linux to boot.
+3. If you did **not** bake Wi-Fi settings into the image, connect the micro-USB cable to a computer and open the serial console (`/dev/ttyGS0` on Linux, `/dev/cu.usbmodem*` on macOS, **115200 baud**). At the root shell run:
+
+   ```sh
+   /root/cybook-setup.sh
+   ```
+
+   It asks for hostname, static IP, Wi-Fi (2.4 GHz), SSH public key, root password, VNC password and WebDAV password, then reboot with `reboot`.
+
+4. Access the portal at `http://<CYBOOK_IP>:8082` or SSH with `ssh root@<CYBOOK_IP>`.
+5. Optional remote access — log in to Tailscale once:
+
+   ```sh
+   tailscale up
+   tailscale set --advertise-exit-node=false
+   for p in 22 3000 5900 8080 8082 8083; do
+     tailscale serve --bg --tcp=$p tcp://127.0.0.1:$p
+   done
+   ```
+
+6. Optional AdGuard Home: open `http://<CYBOOK_IP>:3000` and complete the setup wizard (the binary is preinstalled; `AdGuardHome.yaml` is created on the card).
+
+### What the image builder does
+
+1. Builds `zImage` + `sun5i-a13-cybook-muse.dtb` from mainline Linux 6.12.4 using `boot/kernel/*` and the built-in `rtl8188eufw.bin` firmware.
+2. Applies `boot/uboot/cybook_lev.patch` to U-Boot v2025.01, builds it with `boot/uboot/cybook_sd.config`, and produces `u-boot-sdboot.bin`.
+3. Extracts Alpine 3.20.9 armv7, installs `apk` packages inside a QEMU ARM chroot, installs scripts/configs and generates the SSH host key.
+4. Adds the 512 MB swap file, AdGuard Home binary, WebDAV config and the `/root/cybook-setup.sh` helper.
+5. Creates the MBR + ext4 partition, writes U-Boot at the 8 KiB raw offset and populates the rootfs with `mkfs.ext4 -d` (no loop devices needed).
+
+### Releasing a new image
+
+Bump nothing or update the tree, then:
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+GitHub Actions builds the image and publishes the release automatically. Pull requests and manual workflow runs upload the image as a workflow artifact instead of a release.
+
+---
+
 ## 1. Hardware
 
 | Item | Specification |
@@ -15,7 +142,7 @@ The system is **Alpine Linux armv7** with its own **Linux 6.12.4 kernel**, boote
 | Model | Bookeen Cybook Muse (Saraiva Lev variant, `CYBOY4S-SA`) |
 | SoC | Allwinner A13 (`sun5i`), 1× ARMv7 Cortex-A8 core |
 | Memory | 256 MB RAM (~207 MB usable) |
-| Storage | microSD on `mmc0` (reference: 16 GB card) |
+| Storage | microSD on `mmc0` (image file is 3 GiB raw) |
 | Wi-Fi | RTL8188EU, 2.4 GHz, internal USB (`wlan0`) |
 | Power | AXP209 PMIC on I²C-0 (battery, charging and power-off) |
 | USB | micro USB **client-only**: charging, FEL mode and serial console (`ttyGS0`) |
@@ -47,7 +174,7 @@ The portal lets you **Start / Stop / Restart** AdGuard, DNS, portal, WebDAV, SSH
 
 ![History tab of the portal](docs/img/portal-historico.png)
 
-### What is in this repository
+### Repository layout
 
 ```
 battery/               battery.py (AXP209) and battery-web.py (full portal)
@@ -58,10 +185,14 @@ sdroot/init            microSD rootfs /init (generic template)
 gui/                   on-demand XFCE desktop scripts and configs
 doom/                  Doom scripts and web backend
 usbhost/               DTS sources used during USB bring-up
+boot/                  kernel config/DTS, U-Boot patch/config, Wi-Fi firmware
+configs/               sanitized service config templates (WebDAV)
+scripts/               build-boot.sh, build-image.sh and cybook-setup.sh
+.github/workflows/     CI that builds and releases the SD card image
+docs/                  build reference and README images
 fel-boot-linux.sh      alternative FEL boot (optional, for development)
 usbexec.py             run commands through the USB serial console
 motd                   login banner (with placeholders)
-docs/img/              images used in this README
 ```
 
 ---
@@ -82,20 +213,20 @@ To return to the original firmware, power off, remove the microSD card and power
 
 ## 4. What is left out of git — and needed on the card
 
-`.gitignore` excludes credentials, personal data, build trees and binaries. For the system to work, these items must exist **on the card** (or be generated by you). Optional items are marked as such.
+`.gitignore` excludes credentials, personal data, build trees and binaries. The image builder generates or downloads most of these automatically. For manual builds, these are the items you must provide yourself:
 
 | Ignored item | Purpose | How to get / create it |
 |---|---|---|
-| `linux/`, `bookeen-kernel/`, `bookeen-uboot/`, `sunxi-tools/`, `u-boot/`, `*.bin`, `*.dtb`, `usbhost/dtb.*` | Sources, toolchains and build artifacts | Build or obtain `u-boot-sdboot.bin`, `zImage` and the DTB (section 5.1) |
-| `initramfs/`, `sdroot/*` (except `sdroot/init`) | Full Alpine armv7 rootfs with `apk` packages | Extract the Alpine minirootfs and install packages (sections 5.3 and 5.4) |
-| `cybook_key`, `cybook_key.pub`, `*.key`, `*.pem`, `/root/.ssh/authorized_keys`, `/etc/dropbear/*host_key`, `/etc/shadow` | SSH access and authentication | Generate your own keys and passwords (section 5.5.2) |
-| `/etc/wpa_supplicant.conf` | Wi-Fi connection (SSID and password) | Generate it with `wpa_passphrase` (section 5.5.1) |
-| `webdav/`, `/etc/lighttpd/webdav.conf`, `/etc/lighttpd/webdav.htdigest`, `/root/webdav-password.txt` | WebDAV configuration and password | Use the template in section 5.5.3 |
-| `adguard/*` (except `adguard/import_filters.py`), `/opt/AdGuardHome/*` | Binary, `AdGuardHome.yaml`, `data/` and filter lists | Download AdGuard Home v1.0.2 armv7 and configure it (section 5.5.5) |
-| `/var/lib/tailscale/tailscaled.state` | `tailscale serve` config and login | Log in after first boot (section 5.6.1) |
-| `/root/.vnc/passwd`, `gui/xfce/wallpaper.png`, `*.png`/`*.jpg` | VNC password and wallpaper | Create the password and optionally copy a wallpaper (section 5.5.6) |
-| `/root/doom/freedoom1.wad`, `/root/doom/doomgeneric*` | Game data and compiled binaries | Download Freedoom and build with `doom/web/` (section 5.5.7) |
-| `/swapfile` | 512 MB swap for AdGuard/large filter lists | Create it on the card (section 5.5.4) |
+| `linux/`, `bookeen-kernel/`, `bookeen-uboot/`, `sunxi-tools/`, `u-boot/`, `*.bin` (except tracked firmware), `*.dtb`, `usbhost/dtb.*` | Sources, toolchains and build outputs | The builder downloads Linux/U-Boot and compiles them from `boot/`; manual steps are in [docs/MANUAL_BUILD.md](docs/MANUAL_BUILD.md) |
+| `initramfs/`, `sdroot/*` (except `sdroot/init`) | Full Alpine armv7 rootfs with `apk` packages | Builder installs packages automatically; manual list in [docs/MANUAL_BUILD.md](docs/MANUAL_BUILD.md) |
+| `cybook_key`, `cybook_key.pub`, `*.key`, `*.pem`, `authorized_keys`, dropbear host key, `shadow` | SSH access and authentication | Builder generates a host key; provide `SSH_PUBKEY`/`ROOT_PASSWORD` or run `/root/cybook-setup.sh` on first boot |
+| `/etc/wpa_supplicant.conf` | Wi-Fi connection (SSID and password) | Provide `WIFI_SSID`/`WIFI_PASS` or use `/root/cybook-setup.sh` |
+| `webdav/`, `webdav.htdigest`, `/root/webdav-password.txt` | WebDAV credentials | `configs/webdav.conf` is tracked; provide `WEBDAV_PASS` or use `/root/cybook-setup.sh` |
+| `adguard/*` (except `adguard/import_filters.py`), `/opt/AdGuardHome/*` | `AdGuardHome.yaml`, `data/` and filter lists | Builder downloads the AdGuard Home binary; configure it at `http://<ip>:3000` on first use |
+| `/var/lib/tailscale/tailscaled.state` | `tailscale serve` config and login | Run `tailscale up` after first boot |
+| `/root/.vnc/passwd`, `*.png`/`*.jpg` wallpapers | VNC password and wallpaper | Provide `VNC_PASS` or use `/root/cybook-setup.sh`; wallpaper is optional |
+| `/root/doom/freedoom1.wad`, `doomgeneric*` binaries | Game data and compiled binaries | Optional; see manual guide / Doom section |
+| `/swapfile` | 512 MB swap for AdGuard/large filter lists | Created automatically by the builder |
 | `wireguard/`, `ddns/` | Backups of an old WireGuard/DDNS setup | **Not needed**: the current system uses Tailscale |
 | `firmware/`, `nand/`, `fcc/`, `ramoops*`, `sdroot.tar.gz`, `axp209.pdf` | Device dumps, photos and personal backups | Not needed for SD boot |
 | `NOTES.md`, `*.log`, `*.err`, `*.bak`, `*.pre-*` | Personal notes, logs and backups | Not needed |
@@ -105,324 +236,7 @@ The images in `docs/img/` are the only image exception in `.gitignore`; personal
 
 ---
 
-## 5. Step by step: flash the microSD card and boot the system
-
-> The commands below use Linux as the reference (easier because of `ext4` and the ARM `chroot`). On macOS, use `diskutil` to identify/unmount the card and an ARM Linux container (`docker run --platform linux/arm/v7 ...`) for the `chroot`. **Double-check the card device before any `dd` — everything on it will be erased.**
-
-### 5.1 Boot artifacts
-
-You need three files (all outside git because they are build binaries):
-
-1. **`u-boot-sdboot.bin`** — U-Boot v2025.01 with the USB/gadget and PHY patches for this board, based on the `sun5i-a13-olinuxino-micro` DTS (`&mmc0` without `cd-gpios` and with `vmmc-supply = <&reg_vcc3v3>`). The reference build's `CONFIG_BOOTCOMMAND` is:
-
-   ```text
-   setenv bootargs console=ttyGS0,115200 root=/dev/mmcblk0p1 rootwait rw rootfstype=ext4 loglevel=7 init=/init; load mmc 0:1 0x44000000 boot/zImage; load mmc 0:1 0x45000000 boot/sun5i-a13-cybook-muse.dtb; bootz 0x44000000 - 0x45000000 || reset
-   ```
-
-2. **`zImage`** — mainline Linux 6.12.4 for `sun5i`, built with `armv7-linux-gnueabihf-`, no modules, with `MMC_SUNXI`, `EXT4`, `VFAT/FAT`, `USB_STORAGE`, `sunxi-wdt`, `pstore/ramoops`, `IPV6`, `TUN` and the `rtl8xxxu` driver with the `rtlwifi/rtl8188eufw.bin` firmware built in via `CONFIG_EXTRA_FIRMWARE` (avoids a firmware race at boot).
-
-3. **`sun5i-a13-cybook-muse.dtb`** — compiled from the DTS in `usbhost/sun5i-a13-cybook-muse.dts.peripheral` (or from the kernel tree). It enables `mmc0` with the 3.3 V regulator, `i2c0` (AXP209), `usb_otg` in `peripheral` mode (`ttyGS0` console) and `ehci0/ohci0` (internal Wi-Fi).
-
-You will also need the **Alpine 3.20.9 armv7 base rootfs** (minirootfs), downloaded from `https://dl-cdn.alpinelinux.org/alpine/v3.20/releases/armv7/`.
-
-### 5.2 Prepare the card (MBR + ext4 + U-Boot)
-
-```bash
-# 1) Identify the card (e.g. /dev/sdX). Do NOT use the partition (/dev/sdX1) for disk-level commands.
-lsblk
-sudo umount /dev/sdX* 2>/dev/null
-
-# 2) Wipe the start of the card and create an MBR with one partition starting at sector 2048 (1 MiB), type 83 (Linux)
-sudo wipefs -a /dev/sdX
-sudo dd if=/dev/zero of=/dev/sdX bs=1M count=4 conv=fsync
-echo 'label: dos
-start=2048, type=83' | sudo sfdisk /dev/sdX
-# Interactive alternative: sudo fdisk /dev/sdX  → o, n (primary 1, start 2048, default end), t (83), w
-
-# 3) Format as ext4 with U-Boot-compatible features
-sudo mkfs.ext4 -L rootfs -O ^metadata_csum,^64bit,^orphan_file /dev/sdX1
-# (if your mkfs.ext4 is old and does not know ^orphan_file, drop that feature)
-
-# 4) Write U-Boot to the raw area at the 8 KiB offset
-sudo dd if=u-boot-sdboot.bin of=/dev/sdX bs=1024 seek=8 conv=notrunc,fsync
-```
-
-The resulting layout looks like this:
-
-![microSD layout](docs/img/sdcard.svg)
-
-### 5.3 Populate the rootfs and copy the system files
-
-```bash
-# Mount partition 1 (the first partition starts at 1 MiB)
-sudo mkdir -p /mnt/rootfs
-sudo mount /dev/sdX1 /mnt/rootfs
-
-# Extract the Alpine armv7 3.20.9 minirootfs
-curl -LO https://dl-cdn.alpinelinux.org/alpine/v3.20/releases/armv7/alpine-minirootfs-3.20.9-armv7.tar.gz
-sudo tar -xzf alpine-minirootfs-3.20.9-armv7.tar.gz -C /mnt/rootfs
-
-# Kernel, DTB and a copy of U-Boot
-sudo mkdir -p /mnt/rootfs/boot
-sudo cp zImage /mnt/rootfs/boot/zImage
-sudo cp sun5i-a13-cybook-muse.dtb /mnt/rootfs/boot/sun5i-a13-cybook-muse.dtb
-sudo cp u-boot-sdboot.bin /mnt/rootfs/boot/u-boot-sdboot.bin
-
-# /init (generic template from this repository)
-sudo cp sdroot/init /mnt/rootfs/init
-sudo chmod 755 /mnt/rootfs/init
-```
-
-Copy the scripts to the locations `/init` and the portal expect under `/root/`:
-
-```bash
-sudo mkdir -p /mnt/rootfs/root/doom /mnt/rootfs/root/.config
-sudo cp battery/battery.py battery/battery-web.py health-monitor.py sntp-sync.py \
-        system-action.sh /mnt/rootfs/root/
-sudo cp gui/start-gui.sh gui/gui-session.sh gui/stop-gui.sh /mnt/rootfs/root/
-sudo cp doom/play-doom.sh doom/stop-doom.sh doom/play-doom-web.sh doom/stop-doom-web.sh /mnt/rootfs/root/
-sudo cp doom/web/doom-web.py /mnt/rootfs/root/doom/
-sudo chmod 755 /mnt/rootfs/root/*.py /mnt/rootfs/root/*.sh /mnt/rootfs/root/doom/doom-web.py
-sudo ln -sf /root/battery.py /mnt/rootfs/usr/bin/battery   # optional "battery --json" command
-```
-
-XFCE configs (tracked in `gui/xfce/`):
-
-```bash
-sudo mkdir -p /mnt/rootfs/root/.config/xfce4/xfconf/xfce-perchannel-xml \
-              /mnt/rootfs/root/.config/xfce4/terminal \
-              /mnt/rootfs/root/.config/cybook
-sudo cp gui/xfce/xfce4-panel.xml gui/xfce/xfwm4.xml gui/xfce/xsettings.xml \
-        /mnt/rootfs/root/.config/xfce4/xfconf/xfce-perchannel-xml/
-sudo cp gui/xfce/terminalrc /mnt/rootfs/root/.config/xfce4/terminal/terminalrc
-```
-
-### 5.4 Install packages into the ARM rootfs (chroot with QEMU)
-
-The rootfs is ARMv7; the easiest way on a PC is `qemu-user-static` + `chroot` (on macOS, a container with `--platform linux/arm/v7`). On a Linux host with `qemu-user-static` installed:
-
-```bash
-sudo cp "$(command -v qemu-arm-static)" /mnt/rootfs/usr/bin/
-sudo cp /etc/resolv.conf /mnt/rootfs/etc/resolv.conf
-sudo mount --bind /dev /mnt/rootfs/dev
-sudo mount -t proc proc /mnt/rootfs/proc
-sudo mount -t sysfs sysfs /mnt/rootfs/sys
-sudo chroot /mnt/rootfs /usr/bin/qemu-arm-static /bin/sh
-```
-
-Inside the chroot:
-
-```sh
-apk update
-# Core server packages
-apk add ca-certificates python3 dropbear wpa_supplicant iw \
-        lighttpd lighttpd-mod_auth lighttpd-mod_webdav \
-        openssh-sftp-server rsync tailscale i2c-tools htop nano
-
-# Optional: XFCE desktop + VNC
-apk add xvfb x11vnc xterm xfce4-session xfwm4 xfce4-panel xfce4-settings \
-        thunar xfce4-terminal xfce4-appfinder xfce4-taskmanager \
-        xfce4-screenshooter xfce4-notifyd xfce4-clipman-plugin xarchiver \
-        feh scrot numix-themes greybird-themes dbus dbus-x11 \
-        font-dejavu font-misc-misc gsettings-desktop-schemas \
-        adwaita-icon-theme hicolor-icon-theme galculator mousepad
-
-# Optional: build Doom (build-base; libx11-dev only for the VNC version)
-apk add build-base libx11-dev xwd xwininfo
-```
-
-> The reference rootfs also had `dropbear`, `wpa_supplicant` and `iw` copied from the initramfs; installing them via `apk` is equivalent and cleaner.
-
-### 5.5 Required configuration on the card (not in git)
-
-Still inside the chroot (or through `/mnt/rootfs/...` paths on the host). These files contain **secrets or your network data** and are therefore not part of the repository.
-
-#### 5.5.1 Network and Wi-Fi
-
-Edit the top of `/init` **or** create `/etc/cybook.conf` (read automatically by `/init`):
-
-```sh
-cat > /etc/cybook.conf <<'EOF'
-CYBOOK_HOSTNAME=cybook
-CYBOOK_IP=192.168.1.50
-CYBOOK_NETMASK=255.255.255.0
-CYBOOK_GW=192.168.1.1
-# optional: host receiving a UDP "CYBOOK-IP <ip>" packet on port 9999 (empty disables)
-CYBOOK_NOTIFY_HOST=
-EOF
-```
-
-Wi-Fi (required so the server is reachable without a serial console):
-
-```sh
-wpa_passphrase "YOUR_2G_SSID" "YOUR_WIFI_PASSWORD" > /etc/wpa_supplicant.conf
-sed -i '1i ctrl_interface=/var/run/wpa_supplicant' /etc/wpa_supplicant.conf
-chmod 600 /etc/wpa_supplicant.conf
-```
-
-> The RTL8188EU only works on **2.4 GHz**. Prefer channels 1, 6 or 11; channel 8 caused the rate to drop to 1 Mbps during testing.
-
-#### 5.5.2 SSH, host key and root password
-
-```sh
-mkdir -p /root/.ssh /etc/dropbear
-chmod 700 /root /root/.ssh
-# paste YOUR public key (equivalent to cybook_key.pub, which is not tracked)
-vi /root/.ssh/authorized_keys
-chmod 600 /root/.ssh/authorized_keys
-
-# dropbear host key (/init starts dropbear without -R, so it must already exist)
-dropbearkey -t ed25519 -f /etc/dropbear/dropbear_ed25519_host_key
-chmod 600 /etc/dropbear/dropbear_ed25519_host_key
-
-# root password (optional if you only use an SSH key; the hash lives in /etc/shadow)
-passwd root
-```
-
-#### 5.5.3 WebDAV (lighttpd)
-
-```sh
-mkdir -p /srv/share
-chown lighttpd:lighttpd /srv/share
-chmod 2775 /srv/share
-cat > /etc/lighttpd/webdav.conf <<'EOF'
-server.modules = (
-    "mod_accesslog",
-    "mod_auth",
-    "mod_authn_file",
-    "mod_webdav",
-    "mod_dirlisting",
-    "mod_staticfile"
-)
-
-server.port               = 8083
-server.bind               = "0.0.0.0"
-server.document-root      = "/srv/share"
-server.upload-dirs        = ( "/tmp" )
-server.pid-file           = "/tmp/lighttpd.pid"
-server.errorlog           = "/tmp/lighttpd-error.log"
-server.username           = "lighttpd"
-server.groupname          = "lighttpd"
-
-dir-listing.activate      = "enable"
-
-auth.backend              = "htdigest"
-auth.backend.htdigest.userfile = "/etc/lighttpd/webdav.htdigest"
-auth.require              = ( "/" =>
-    ( "method"  => "digest",
-      "realm"   => "Cybook Share",
-      "require" => "valid-user"
-    )
-)
-
-webdav.activate           = "enable"
-webdav.is-readonly        = "disable"
-webdav.sqlite-db-name     = "/tmp/lighttpd-webdav.sqlite"
-
-mimetype.assign = (
-    ".txt"  => "text/plain; charset=utf-8",
-    ".html" => "text/html; charset=utf-8",
-    ".css"  => "text/css",
-    ".js"   => "text/javascript",
-    ".json" => "application/json",
-    ".pdf"  => "application/pdf",
-    ".epub" => "application/epub+zip",
-    ""      => "application/octet-stream"
-)
-EOF
-
-# user:realm:md5(user:realm:password)  — change USER and PASSWORD
-python3 - <<'PY' > /etc/lighttpd/webdav.htdigest
-import hashlib
-u, r, p = "share", "Cybook Share", "CHANGE_THIS_PASSWORD"
-print(f"{u}:{r}:{hashlib.md5(f'{u}:{r}:{p}'.encode()).hexdigest()}")
-PY
-chown root:lighttpd /etc/lighttpd/webdav.htdigest
-chmod 640 /etc/lighttpd/webdav.htdigest
-```
-
-#### 5.5.4 512 MB swap file
-
-```sh
-dd if=/dev/zero of=/swapfile bs=1M count=512 status=none
-chmod 600 /swapfile
-mkswap -L swap /swapfile
-```
-
-`/init` enables `/swapfile` automatically with `swapon`.
-
-#### 5.5.5 AdGuard Home (optional, but used by the portal)
-
-```sh
-mkdir -p /opt/AdGuardHome
-# download the official v1.0.2 Linux armv7 release and extract it into /opt/AdGuardHome
-# https://github.com/AdguardTeam/AdGuardHome/releases/download/v1.0.2/AdGuardHome_linux_armv7.tar.gz
-chmod 700 /opt/AdGuardHome
-```
-
-`/init` only starts AdGuard when the clock is valid (`date +%Y >= 2025`), after SNTP, so it does not wipe `stats.db`. `AdGuardHome.yaml` (hashed admin password, filters, DHCP) and the `data/` folder are generated on first access to the UI at `http://<ip>:3000` or through `/control/install/configure`; they are **not tracked**. The portal expects the binary at `/opt/AdGuardHome/AdGuardHome` and the config at `/opt/AdGuardHome/AdGuardHome.yaml`.
-
-To import a list of filters through the API (optional), use `adguard/import_filters.py` with `AGH_PASS` set and the JSON file at `/tmp/ListasAdguard.json`; disable large filters instead of deleting them if RAM is tight.
-
-#### 5.5.6 XFCE desktop via VNC (optional)
-
-```sh
-mkdir -p /root/.vnc
-x11vnc -storepasswd "YOUR_VNC_PASSWORD" /root/.vnc/passwd
-chmod 600 /root/.vnc/passwd
-```
-
-`start-gui.sh` also accepts `CYBOOK_VNC_PASS` on first run if `/root/.vnc/passwd` does not exist. The wallpaper at `/root/.config/cybook/wallpaper.png` is optional (image ignored in git). The desktop **does not start at boot**: use the portal buttons or `/root/start-gui.sh` / `/root/stop-gui.sh`.
-
-#### 5.5.7 Doom Web (optional)
-
-Download Freedoom 0.13.0 (`freedoom1.wad`, ~28.8 MB) and build `doomgeneric` with the web backend from this repository:
-
-```sh
-# with the doomgeneric sources in /root/doom (not tracked)
-cp doomgeneric_web.c Makefile.web /root/doom/    # from doom/web/
-cd /root/doom
-make -f Makefile.web                              # produces ./doomgeneric-web
-```
-
-`/root/play-doom-web.sh` expects `doomgeneric-web`, `freedoom1.wad` and `doom-web.py` in `/root/doom`. For the VNC version, build the regular `doomgeneric` with the Xlib backend (`libx11-dev`).
-
-### 5.6 Finish, eject and boot
-
-```sh
-# leave the chroot first, if you are in it
-sync
-sudo umount /mnt/rootfs/dev /mnt/rootfs/proc /mnt/rootfs/sys 2>/dev/null
-sudo umount /mnt/rootfs
-sudo eject /dev/sdX
-```
-
-1. Insert the microSD card into the Cybook and power it on normally (no button needed).
-2. Wait for boot (~15–40 s; AdGuard takes another 25–40 s before DNS responds).
-3. Open `http://<CYBOOK_IP>:8082` in a browser or connect with `ssh root@<CYBOOK_IP>`.
-
-To watch the boot without a network, connect the micro USB cable to a computer: the serial console appears as `/dev/ttyGS0` on Linux or `/dev/cu.usbmodem*` on macOS (115200 baud). The repository's `usbexec.py` can send commands through that port (`CYBOOK_USB=/dev/cu.usbmodem101 python3 usbexec.py 'uname -a'`).
-
-### 5.7 Post-installation
-
-#### Tailscale (remote access)
-
-`tailscaled` is already started by `/init` in `--tun=userspace-networking` mode. After the first boot, log in once (state is stored in `/var/lib/tailscale/tailscaled.state`, outside git):
-
-```sh
-tailscale up
-tailscale set --advertise-exit-node=false   # exit node disabled (recommended on this hardware)
-for p in 22 3000 5900 8080 8082 8083; do
-  tailscale serve --bg --tcp=$p tcp://127.0.0.1:$p
-done
-tailscale status
-```
-
-Services keep listening only on the LAN/tailnet; do not expose these ports directly to the internet.
-
----
-
-## 6. Tips and troubleshooting
+## 5. Tips and troubleshooting
 
 - **It does not boot from SD:** check that U-Boot was written at `seek=8` (8 KiB), that partition 1 starts at sector 2048 and that `ext4` was created without `metadata_csum`/`64bit`/`orphan_file`.
 - **No Wi-Fi:** check `iw dev wlan0 link`, the SSID/password in `/etc/wpa_supplicant.conf` and that the network is 2.4 GHz. The kernel must include the `rtl8188eufw.bin` firmware; `/init` also retries the `rtl8xxxu` bind as a fallback.
@@ -432,10 +246,11 @@ Services keep listening only on the LAN/tailnet; do not expose these ports direc
 - **VNC does not start:** `/root/.vnc/passwd` is missing (or `CYBOOK_VNC_PASS` is unset); check `/tmp/start-gui.log`.
 - **WebDAV 401/403:** make sure `webdav.htdigest` uses the exact realm `Cybook Share`, permissions are `root:lighttpd 640` and `/srv/share` has the right owner.
 - **Device hung / reset:** power off, remove the microSD card and power on to return to the original firmware. No NAND reflash is needed.
+- **Build errors:** run `sudo -E ./scripts/build-image.sh --rebuild-boot --output out/test.img` to see full compiler output; dependencies for Ubuntu/Debian are listed in the Quick start section.
 
-## 7. Security
+## 6. Security
 
 - Never commit `cybook_key`, passwords, `NOTES.md`, Wi-Fi/WebDAV/AdGuard/Tailscale configs or device dumps; `.gitignore` already blocks those paths.
-- Generate your own keys and passwords; do not reuse the examples.
+- The public release image contains no personal data, no SSH keys and no default passwords. Configure it on first boot with `/root/cybook-setup.sh` or bake your own values with the environment variables above.
 - The portal, AdGuard, WebDAV, VNC and SSH are meant for LAN/tailnet use. If you need to expose anything, use Tailscale and keep the exit node disabled.
 - Before publishing a fork, run `git status --ignored` and review what is being tracked.

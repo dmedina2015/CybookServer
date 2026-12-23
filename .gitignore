@@ -53,6 +53,8 @@
 *.jpeg
 *.webp
 /gui/stage/
+/build/
+/out/
 
 # ============================================================
 # Builds, binaries and temporary files
@@ -60,6 +62,7 @@
 __pycache__/
 *.py[cod]
 *.bin
+!boot/firmware/rtlwifi/rtl8188eufw.bin
 *.dtb
 /usbhost/dtb.*
 *.img

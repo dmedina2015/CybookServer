@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: GPL-2.0+
+/*
+ * Bookeen Cybook Muse (Saraiva Lev, CYBOY4S-SA) - Allwinner A13
+ *
+ * Minimal headless bring-up device tree:
+ *  - USB OTG (MUSB) in peripheral mode -> CDC ACM serial console gadget
+ *  - EHCI0/OHCI0 host -> internal RTL8188EUS Wi-Fi
+ */
+
+/dts-v1/;
+#include "sun5i-a13.dtsi"
+
+/ {
+	model = "Bookeen Cybook Muse (Saraiva Lev)";
+	compatible = "bookeen,cybook-muse", "allwinner,sun5i-a13";
+
+	aliases {
+		serial0 = &uart1;
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+	};
+
+	memory@40000000 {
+		device_type = "memory";
+		reg = <0x40000000 0x10000000>;
+	};
+
+	reg_vcc3v3: regulator-vcc3v3 {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc3v3-sd";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		regulator-always-on;
+		regulator-boot-on;
+	};
+};
+
+&ehci0 {
+	status = "okay";
+};
+
+&ohci0 {
+	status = "okay";
+};
+
+&otg_sram {
+	status = "okay";
+};
+
+&uart1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart1_pg_pins>;
+	status = "okay";
+};
+
+&usb_otg {
+	dr_mode = "peripheral";
+	status = "okay";
+};
+
+&usbphy {
+	status = "okay";
+};
+
+&{/reserved-memory} {
+	ramoops@47000000 {
+		compatible = "ramoops";
+		reg = <0x47000000 0x100000>;
+		record-size = <0x20000>;
+		console-size = <0x80000>;
+		ftrace-size = <0>;
+		pmsg-size = <0>;
+	};
+};
+
+&mmc0 {
+	vmmc-supply = <&reg_vcc3v3>;
+	bus-width = <4>;
+	broken-cd;
+	status = "okay";
+};
+
+&i2c0 {
+	status = "okay";
+};
+
+/*
+ * NAND (Hynix H27UBG8T2CTR-BC 4 GiB, 8 KiB pages, 640 B OOB, 2 MiB blocks).
+ * Read-only use for backup; do not erase/write.
+ */
+&nfc {
+	pinctrl-names = "default";
+	pinctrl-0 = <&nand_pins &nand_cs0_pin &nand_rb0_pin>;
+	status = "okay";
+
+	nand@0 {
+		reg = <0>;
+		allwinner,rb = <0>;
+		nand-ecc-mode = "hw";
+		nand-ecc-strength = <24>;
+		nand-ecc-step-size = <1024>;
+	};
+};
