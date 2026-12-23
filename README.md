@@ -9,7 +9,7 @@
 
 <p align="center"><img src="docs/img/cybook-device.png" width="300" alt="Bookeen Cybook Muse / Saraiva Lev"></p>
 
-Turns the **Bookeen Cybook Muse (Saraiva Lev, CYBOY4S-SA)** e-reader into a persistent Linux server running from a **microSD card**, **without writing to or erasing the original NAND**. Remove the card and the device is a normal e-reader again.
+Turns the **Bookeen Cybook Muse (Saraiva Lev, CYBOY4S-SA)** e-reader into a persistent Linux server running from a **microSD card**, **without writing to or erasing the original NAND**. This firmware does **not** write to or drive the e-ink display: the screen stays untouched (it keeps whatever was last shown by the original firmware). Remove the card and the device is a normal e-reader again.
 
 ![Health Dashboard portal](docs/img/portal-painel.png)
 
@@ -155,6 +155,7 @@ GitHub Actions builds the image and publishes the release automatically. Pull re
 | Wi-Fi | RTL8188EU, 2.4 GHz, internal USB (`wlan0`) |
 | Power | AXP209 PMIC on I²C-0 (battery, charging and power-off) |
 | USB | micro USB **client-only**: charging, FEL mode and serial console (`ttyGS0`) |
+| Display | e-ink screen is **not written/driven** by this firmware (no framebuffer output) |
 | Limitations | no RTC (clock via SNTP), no audio, no 5 V VBUS for USB host |
 | NAND | untouched; Linux runs entirely from the microSD |
 
