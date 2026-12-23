@@ -1,8 +1,8 @@
 #!/bin/busybox sh
 export PATH=/sbin:/usr/sbin:/bin:/usr/bin
-# IMPORTANTE: nao escrever em /dev/console (ttyGS0) antes dos servicos subirem.
-# Sem host USB conectado, escrita/abertura do console serial bloqueia o /init
-# (foi o que atrasava/inibia Wi-Fi, AdGuard e portal quando bootava so na bateria).
+# IMPORTANT: do not write to /dev/console (ttyGS0) before services are up.
+# With no USB host connected, writing to/opening the serial console blocks /init
+# (this delayed/prevented Wi-Fi, AdGuard and the portal on battery-only boots).
 exec >/dev/null 2>&1
 /bin/busybox --install -s
 mount -t proc proc /proc
@@ -15,19 +15,19 @@ mount -t tmpfs tmpfs /run
 ln -sf /proc/mounts /etc/mtab
 exec >/dev/kmsg 2>&1
 
-# Configuracao de rede (edite conforme a sua rede ou crie /etc/cybook.conf)
+# Network configuration (edit for your network or create /etc/cybook.conf)
 [ -f /etc/cybook.conf ] && . /etc/cybook.conf 2>/dev/null
 CYBOOK_HOSTNAME="${CYBOOK_HOSTNAME:-cybook}"
 CYBOOK_IP="${CYBOOK_IP:-192.168.1.50}"
 CYBOOK_NETMASK="${CYBOOK_NETMASK:-255.255.255.0}"
 CYBOOK_GW="${CYBOOK_GW:-192.168.1.1}"
-# Host que recebe um datagrama UDP "CYBOOK-IP <ip>" na porta 9999 (opcional; vazio desativa)
+# Host that receives a UDP datagram "CYBOOK-IP <ip>" on port 9999 (optional; empty disables)
 CYBOOK_NOTIFY_HOST="${CYBOOK_NOTIFY_HOST:-}"
 
 hostname "$CYBOOK_HOSTNAME" 2>/dev/null
 ifconfig lo up 2>/dev/null
 
-# SSH com chave de host fixa em /etc/dropbear (dropbear_key pre-gerada)
+# SSH with fixed host key in /etc/dropbear (pre-generated dropbear key)
 chown -R root:root /root 2>/dev/null
 chmod 700 /root /root/.ssh 2>/dev/null
 chmod 600 /root/.ssh/authorized_keys 2>/dev/null
@@ -40,7 +40,7 @@ echo "=== Cybook Muse Linux (SD) ===" > /dev/kmsg
 uname -a > /dev/kmsg
 
 # Wi-Fi (RTL8188EU -> wlan0)
-# fallback: se o probe do rtl8xxxu falhou antes do rootfs montar, re-bind agora
+# fallback: if the rtl8xxxu probe failed before the rootfs was mounted, re-bind now
 i=0
 while [ ! -e /sys/class/net/wlan0 ] && [ $i -lt 20 ]; do
   [ $i -eq 0 ] && echo "1-1:1.0" > /sys/bus/usb/drivers/rtl8xxxu/bind 2>/dev/null
@@ -55,14 +55,14 @@ while [ $i -lt 30 ]; do
   sleep 1
   i=$((i+1))
 done
-# IP fixo do Cybook (nao depende do DHCP do roteador)
+# Fixed Cybook IP (does not depend on the router DHCP)
 ifconfig wlan0 "$CYBOOK_IP" netmask "$CYBOOK_NETMASK" up
 route add default gw "$CYBOOK_GW" 2>/dev/null
 echo "nameserver 1.1.1.1" > /etc/resolv.conf
 echo "nameserver 8.8.8.8" >> /etc/resolv.conf
 ifconfig wlan0 > /dev/kmsg 2>&1
 
-# registra IP no kmsg e avisa um host opcional (nao bloqueia)
+# log the IP to kmsg and notify an optional host (non-blocking)
 CYBIP=$(ifconfig wlan0 2>/dev/null | awk '$1=="inet" && $2 ~ /^addr:/ {sub("addr:","",$2); print $2; exit}')
 [ -n "$CYBIP" ] || CYBIP=$(ifconfig wlan0 2>/dev/null | awk '$1=="inet" {sub("addr:","",$2); print $2; exit}')
 if [ -n "$CYBIP" ]; then
@@ -72,49 +72,49 @@ if [ -n "$CYBIP" ]; then
   fi
 fi
 
-# Relogio via SNTP (sem RTC) ANTES do AdGuard:
-# com o relogio em 1970 o AdGuard v1.0.x calcula id=0 e deleteOldUnits()
-# estoura o uint32, apagando todo o historico do stats.db a cada boot.
+# Clock via SNTP (no RTC) BEFORE AdGuard:
+# with the clock in 1970 AdGuard v1.0.x computes id=0 and deleteOldUnits()
+# underflows uint32, wiping all stats.db history on every boot.
 for i in 1 2 3; do
   [ -x /root/sntp-sync.py ] && python3 /root/sntp-sync.py >> /root/sntp-sync.log 2>&1 && break
   sleep 1
 done
 date -u > /dev/kmsg
 
-# Tailscale (VPN overlay atras de CGNAT, sem port forward)
-# userspace-networking: kernel sem netfilter/nftables; servicos expostos via tailscale serve --tcp
+# Tailscale (overlay VPN behind CGNAT, no port forwarding)
+# userspace-networking: kernel without netfilter/nftables; services exposed via tailscale serve --tcp
 mkdir -p /var/lib/tailscale /var/run/tailscale
 if [ -x /usr/sbin/tailscaled ]; then
   GOMEMLIMIT=48MiB GOGC=50 /usr/sbin/tailscaled --tun=userspace-networking --state=/var/lib/tailscale/tailscaled.state --socket=/var/run/tailscale/tailscaled.sock --port=41641 --no-logs-no-support >> /root/tailscale.log 2>&1 < /dev/null &
 fi
 
-# swap em arquivo no SD (necessario para o AdGuard carregar as listas grandes)
+# swap file on the SD card (needed for AdGuard to load large filter lists)
 if [ -f /swapfile ] && ! grep -q "/swapfile" /proc/swaps 2>/dev/null; then
   swapon /swapfile 2>/dev/null
 fi
 
 # AdGuard Home (DNS :53, UI http://$CYBOOK_IP:3000)
-# So inicia com relogio valido para nao apagar as estatisticas (ver acima).
+# Only start with a valid clock to avoid wiping statistics (see above).
 if [ "$(date +%Y)" -ge 2025 ]; then
   if [ -x /opt/AdGuardHome/AdGuardHome ]; then
     ( cd /opt/AdGuardHome && ./AdGuardHome -w /opt/AdGuardHome -c /opt/AdGuardHome/AdGuardHome.yaml --no-check-update --pidfile /tmp/adguard.pid > /tmp/adguard.log 2>&1 ) &
   fi
 else
-  echo "AVISO: relogio invalido ($(date)); AdGuard NAO iniciado para preservar stats.db" > /dev/kmsg
+  echo "WARNING: invalid clock ($(date)); AdGuard NOT started to preserve stats.db" > /dev/kmsg
 fi
 
-# Monitor de bateria (AXP209 via /dev/i2c-0) - http://$CYBOOK_IP:8082
+# Health dashboard (AXP209 via /dev/i2c-0) - http://$CYBOOK_IP:8082
 [ -x /root/battery-web.py ] && (python3 /root/battery-web.py > /tmp/battery-web.log 2>&1 &)
 
-# Monitor persistente: bateria/saude (30s) e CPU/mem/swap (15min, rotacao 5 dias)
+# Persistent monitor: battery/health (30 s) and CPU/mem/swap (15 min, 5-day rotation)
 [ -x /root/health-monitor.py ] && (python3 /root/health-monitor.py >> /root/health-monitor.err 2>&1 &)
 
-# WebDAV (lighttpd) - http://$CYBOOK_IP:8083/ (pasta /srv/share)
+# WebDAV (lighttpd) - http://$CYBOOK_IP:8083/ (folder /srv/share)
 if [ -x /usr/sbin/lighttpd ] && [ -f /etc/lighttpd/webdav.conf ]; then
   /usr/sbin/lighttpd -f /etc/lighttpd/webdav.conf
 fi
 
-# console USB (g_serial) se abrivel; senao mantem o init vivo
+# USB console (g_serial) if it can be opened; otherwise keep init alive
 if sh -c 'exec 3</dev/console' 2>/dev/null; then
   exec /bin/sh -i < /dev/console > /dev/console 2>&1
 fi

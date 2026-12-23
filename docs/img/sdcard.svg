@@ -18,65 +18,65 @@
   </defs>
 
   <rect width="1200" height="720" class="bg"/>
-  <text x="40" y="46" class="ttl">Layout do microSD e do rootfs</text>
-  <text x="40" y="70" class="sub">MBR com uma partição ext4 (1 MiB de offset) + U-Boot gravado em área crua no offset de 8 KiB.</text>
+  <text x="40" y="46" class="ttl">microSD and rootfs layout</text>
+  <text x="40" y="70" class="sub">MBR with one ext4 partition (1 MiB offset) + U-Boot written to the raw area at the 8 KiB offset.</text>
 
   <!-- raw device map -->
   <rect x="40" y="100" width="1120" height="190" rx="16" class="panel"/>
-  <text x="62" y="132" class="th">MAPA DO CARTÃO ( /dev/sdX ou /dev/rdiskN )</text>
+  <text x="62" y="132" class="th">CARD MAP ( /dev/sdX or /dev/rdiskN )</text>
 
   <rect x="70" y="160" width="120" height="86" rx="8" class="raw"/>
   <text x="82" y="190" class="s">0 – 1 MiB</text>
-  <text x="82" y="212" class="sm">antes da</text>
-  <text x="82" y="228" class="sm">partição 1</text>
+  <text x="82" y="212" class="sm">before</text>
+  <text x="82" y="228" class="sm">partition 1</text>
 
   <rect x="200" y="160" width="150" height="40" rx="7" class="block"/>
   <text x="212" y="185" class="s">U-Boot (8 KiB)</text>
   <rect x="200" y="206" width="150" height="40" rx="7" class="raw"/>
   <text x="212" y="231" class="sm">0x200 … 1 MiB</text>
-  <text x="200" y="266" class="sm">SPL + U-Boot no offset 8192 B</text>
+  <text x="200" y="266" class="sm">SPL + U-Boot at 8192 B offset</text>
 
   <rect x="360" y="160" width="760" height="86" rx="10" class="part"/>
-  <text x="380" y="187" class="s">Partição 1 — começa no setor 2048 (1 MiB) · tipo 83 · ext4 LABEL=rootfs</text>
-  <text x="380" y="209" class="sm">montada em /dev/root · flags: ^metadata_csum,^64bit,^orphan_file (compatível com o U-Boot)</text>
-  <text x="380" y="230" class="sm">ocupa o restante do cartão (~14,4 GB num cartão de 16 GB; 8,9 GB livres no sistema de referência)</text>
+  <text x="380" y="187" class="s">Partition 1 — starts at sector 2048 (1 MiB) · type 83 · ext4 LABEL=rootfs</text>
+  <text x="380" y="209" class="sm">mounted at /dev/root · flags: ^metadata_csum,^64bit,^orphan_file (U-Boot compatible)</text>
+  <text x="380" y="230" class="sm">uses the rest of the card (~14.4 GB on a 16 GB card; 8.9 GB free in the reference system)</text>
 
   <!-- bytes / arrows -->
-  <text x="200" y="318" class="key">Legenda: marcados com (*) = criados/configurados por você e não versionados no git · verde = conteúdo do rootfs</text>
+  <text x="200" y="318" class="key">Legend: marked with (*) = created/configured by you and not tracked in git · green = rootfs content</text>
 
   <!-- rootfs tree -->
   <rect x="40" y="340" width="620" height="350" rx="16" class="panel"/>
-  <text x="62" y="372" class="th">CONTEÚDO DA PARTIÇÃO 1 ( / )</text>
+  <text x="62" y="372" class="th">PARTITION 1 CONTENTS ( / )</text>
   <g class="mono">
     <text x="64" y="404" class="s">/</text>
     <text x="64" y="430" class="s">├── boot/</text>
-    <text x="86" y="452" class="sm">zImage                        ← kernel Linux 6.12.4</text>
-    <text x="86" y="472" class="sm">sun5i-a13-cybook-muse.dtb     ← DTB do Linux</text>
-    <text x="86" y="492" class="sm">u-boot-sdboot.bin             ← cópia do U-Boot</text>
-    <text x="64" y="516" class="s">├── init                        ← sdroot/init (versão versionada)</text>
+    <text x="86" y="452" class="sm">zImage                        ← Linux 6.12.4 kernel</text>
+    <text x="86" y="472" class="sm">sun5i-a13-cybook-muse.dtb     ← Linux DTB</text>
+    <text x="86" y="492" class="sm">u-boot-sdboot.bin             ← U-Boot copy</text>
+    <text x="64" y="516" class="s">├── init                        ← sdroot/init (tracked version)</text>
     <text x="64" y="540" class="s">├── root/</text>
     <text x="86" y="560" class="sm">battery-web.py · battery.py · health-monitor.py</text>
     <text x="86" y="578" class="sm">sntp-sync.py · system-action.sh · start-gui.sh …</text>
     <text x="86" y="596" class="sm">.ssh/authorized_keys · .vnc/passwd (*)</text>
-    <text x="64" y="620" class="s">├── opt/AdGuardHome/           ← binário + AdGuardHome.yaml (*)</text>
+    <text x="64" y="620" class="s">├── opt/AdGuardHome/           ← binary + AdGuardHome.yaml (*)</text>
     <text x="64" y="642" class="s">├── etc/                        ← wpa_supplicant.conf · dropbear/ · lighttpd/ (*)</text>
-    <text x="64" y="664" class="s">├── srv/share/                  ← pasta do WebDAV</text>
+    <text x="64" y="664" class="s">├── srv/share/                  ← WebDAV folder</text>
     <text x="64" y="684" class="s">├── swapfile (512 MB)           ├── var/lib/tailscale/ (*)</text>
   </g>
 
   <!-- required ignored list -->
   <rect x="680" y="340" width="480" height="350" rx="16" class="panel"/>
-  <text x="702" y="372" class="th">FORA DO GIT, MAS NECESSÁRIO NO CARTÃO</text>
-  <text x="702" y="402" class="s">Artefatos de boot</text>
-  <text x="702" y="422" class="sm">zImage + DTB compilados e U-Boot SD (binários de build)</text>
-  <text x="702" y="448" class="s">Rootfs completo</text>
-  <text x="702" y="468" class="sm">Alpine armv7 + pacotes apk (Xorg, XFCE, lighttpd, tailscale…)</text>
-  <text x="702" y="494" class="s">Credenciais e configs pessoais</text>
-  <text x="702" y="514" class="sm">wpa_supplicant.conf, authorized_keys, shadow, chaves dropbear,</text>
+  <text x="702" y="372" class="th">NOT IN GIT, BUT REQUIRED ON THE CARD</text>
+  <text x="702" y="402" class="s">Boot artifacts</text>
+  <text x="702" y="422" class="sm">compiled zImage + DTB and SD U-Boot (build binaries)</text>
+  <text x="702" y="448" class="s">Full rootfs</text>
+  <text x="702" y="468" class="sm">Alpine armv7 + apk packages (Xorg, XFCE, lighttpd, tailscale…)</text>
+  <text x="702" y="494" class="s">Credentials and personal configs</text>
+  <text x="702" y="514" class="sm">wpa_supplicant.conf, authorized_keys, shadow, dropbear keys,</text>
   <text x="702" y="532" class="sm">webdav.conf + webdav.htdigest, .vnc/passwd, AdGuardHome.yaml</text>
-  <text x="702" y="558" class="s">Estado e dados de serviços</text>
+  <text x="702" y="558" class="s">Service state and data</text>
   <text x="702" y="578" class="sm">/var/lib/tailscale/tailscaled.state, /opt/AdGuardHome/data</text>
-  <text x="702" y="604" class="s">Módulos opcionais</text>
-  <text x="702" y="624" class="sm">WAD do Freedoom + doomgeneric-web · wallpaper.png</text>
-  <text x="702" y="650" class="key">Todos esses itens são explicados no passo a passo do README.</text>
+  <text x="702" y="604" class="s">Optional modules</text>
+  <text x="702" y="624" class="sm">Freedoom WAD + doomgeneric-web · wallpaper.png</text>
+  <text x="702" y="650" class="key">All these items are explained in the README step by step.</text>
 </svg>

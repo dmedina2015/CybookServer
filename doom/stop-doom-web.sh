@@ -4,4 +4,4 @@ for f in /tmp/doom-web.pid /tmp/doom-http.pid; do
   rm -f "$f"
 done
 killall -q doomgeneric-web 2>/dev/null
-echo "Doom Web parado"
+echo "Doom Web stopped"

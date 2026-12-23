@@ -231,7 +231,7 @@ def _speed_view():
 def _speedtest_run():
     with _speed_lock:
         if _speed_state["running"]:
-            raise RuntimeError("teste de velocidade ja em andamento")
+            raise RuntimeError("speed test already in progress")
         _speed_state["running"] = True
     result = {"ok": False, "time": time.time(), "server": "speed.cloudflare.com"}
     warnings = []
@@ -271,7 +271,7 @@ def _speedtest_run():
                 result["down_mbps"] = round(total * 8 / dt / 1e6, 2)
                 result["down_mbs"] = round(total / dt / 1e6, 2)
             else:
-                warnings.append("download vazio")
+                warnings.append("empty download")
         except Exception as e:
             warnings.append("download: %s" % type(e).__name__)
         try:
@@ -446,11 +446,11 @@ def _svc_spawn(argv, logpath, cwd=None, env=None):
 
 def _svc_start_adguard():
     if _adguard_pids():
-        return "AdGuard Home j\u00e1 est\u00e1 rodando"
+        return "AdGuard Home is already running"
     if time.gmtime().tm_year < 2025:
-        raise RuntimeError("rel\u00f3gio inv\u00e1lido; aguarde o SNTP antes de iniciar o AdGuard")
+        raise RuntimeError("invalid clock; wait for SNTP before starting AdGuard")
     if not os.path.isfile("/opt/AdGuardHome/AdGuardHome"):
-        raise RuntimeError("bin\u00e1rio do AdGuard Home n\u00e3o encontrado")
+        raise RuntimeError("AdGuard Home binary not found")
     try:
         os.remove("/tmp/adguard.pid")
     except Exception:
@@ -460,28 +460,28 @@ def _svc_start_adguard():
                 "--pidfile", "/tmp/adguard.pid"], "/tmp/adguard.log", cwd="/opt/AdGuardHome")
     time.sleep(0.5)
     if not _adguard_pids():
-        raise RuntimeError("AdGuard Home n\u00e3o iniciou (veja /tmp/adguard.log)")
-    return "AdGuard Home iniciado (DNS/UI sobem em ~30s)"
+        raise RuntimeError("AdGuard Home did not start (see /tmp/adguard.log)")
+    return "AdGuard Home started (DNS/UI come up in ~30s)"
 
 
 def _svc_stop_adguard():
     pids = _adguard_pids()
     if not pids:
-        return "AdGuard Home j\u00e1 estava parado"
+        return "AdGuard Home was already stopped"
     if not _terminate_pids(pids, 8.0):
-        raise RuntimeError("AdGuard Home n\u00e3o encerrou em 8s")
+        raise RuntimeError("AdGuard Home did not stop within 8s")
     try:
         p = int(_read("/tmp/adguard.pid").strip())
         if p in pids:
             os.remove("/tmp/adguard.pid")
     except Exception:
         pass
-    return "AdGuard Home parado"
+    return "AdGuard Home stopped"
 
 
 def _svc_start_tailscale():
     if _tailscale_pids():
-        return "Tailscale j\u00e1 est\u00e1 rodando"
+        return "Tailscale is already running"
     for d in ("/var/lib/tailscale", "/var/run/tailscale"):
         try:
             os.makedirs(d, exist_ok=True)
@@ -502,28 +502,28 @@ def _svc_start_tailscale():
                 "--port=41641", "--no-logs-no-support"], "/root/tailscale.log", env=env)
     time.sleep(0.6)
     if not _tailscale_pids():
-        raise RuntimeError("tailscaled n\u00e3o iniciou (veja /root/tailscale.log)")
-    return "Tailscale iniciado"
+        raise RuntimeError("tailscaled did not start (see /root/tailscale.log)")
+    return "Tailscale started"
 
 
 def _svc_stop_tailscale():
     pids = _tailscale_pids()
     if not pids:
-        return "Tailscale j\u00e1 estava parado"
+        return "Tailscale was already stopped"
     if not _terminate_pids(pids, 6.0, kill_after=True):
-        raise RuntimeError("tailscaled n\u00e3o encerrou")
+        raise RuntimeError("tailscaled did not stop")
     try:
         os.remove("/var/run/tailscale/tailscaled.sock")
     except Exception:
         pass
-    return "Tailscale parado"
+    return "Tailscale stopped"
 
 
 def _svc_start_webdav():
     if _lighttpd_pids():
-        return "WebDAV j\u00e1 est\u00e1 rodando"
+        return "WebDAV is already running"
     if not os.path.isfile("/usr/sbin/lighttpd") or not os.path.isfile("/etc/lighttpd/webdav.conf"):
-        raise RuntimeError("lighttpd ou /etc/lighttpd/webdav.conf n\u00e3o encontrado")
+        raise RuntimeError("lighttpd or /etc/lighttpd/webdav.conf not found")
     try:
         os.remove("/tmp/lighttpd.pid")
     except Exception:
@@ -531,52 +531,52 @@ def _svc_start_webdav():
     _svc_spawn(["/usr/sbin/lighttpd", "-f", "/etc/lighttpd/webdav.conf"], "/tmp/lighttpd-start.log")
     time.sleep(0.7)
     if not _lighttpd_pids():
-        raise RuntimeError("WebDAV n\u00e3o iniciou (veja /tmp/lighttpd-error.log)")
-    return "WebDAV iniciado"
+        raise RuntimeError("WebDAV did not start (see /tmp/lighttpd-error.log)")
+    return "WebDAV started"
 
 
 def _svc_stop_webdav():
     pids = _lighttpd_pids()
     if not pids:
-        return "WebDAV j\u00e1 estava parado"
+        return "WebDAV was already stopped"
     if not _terminate_pids(pids, 5.0, kill_after=True):
-        raise RuntimeError("WebDAV n\u00e3o encerrou")
+        raise RuntimeError("WebDAV did not stop")
     try:
         os.remove("/tmp/lighttpd.pid")
     except Exception:
         pass
-    return "WebDAV parado"
+    return "WebDAV stopped"
 
 
 def _svc_start_ssh():
     if _dropbear_pids():
-        return "SSH/SFTP j\u00e1 est\u00e1 rodando"
+        return "SSH/SFTP is already running"
     binp = shutil.which("dropbear") or "/usr/sbin/dropbear"
     if not os.path.isfile(binp):
-        raise RuntimeError("dropbear n\u00e3o encontrado")
+        raise RuntimeError("dropbear not found")
     _svc_spawn([binp, "-F", "-E", "-p", "22"], "/tmp/dropbear.log")
     time.sleep(0.5)
     if not _dropbear_pids():
-        raise RuntimeError("dropbear n\u00e3o iniciou (veja /tmp/dropbear.log)")
-    return "SSH/SFTP iniciado"
+        raise RuntimeError("dropbear did not start (see /tmp/dropbear.log)")
+    return "SSH/SFTP started"
 
 
 def _svc_stop_ssh():
     pids = _dropbear_pids()
     if not pids:
-        return "SSH/SFTP j\u00e1 estava parado"
+        return "SSH/SFTP was already stopped"
     if not _terminate_pids(pids, 3.0, kill_after=True):
-        raise RuntimeError("dropbear n\u00e3o encerrou")
-    return "SSH/SFTP parado (sess\u00f5es encerradas)"
+        raise RuntimeError("dropbear did not stop")
+    return "SSH/SFTP stopped (sessions closed)"
 
 
 def _svc_start_doom():
     if _doom_pids():
-        return "Doom Web j\u00e1 est\u00e1 rodando"
+        return "Doom Web is already running"
     if not os.path.isfile("/root/play-doom-web.sh"):
-        raise RuntimeError("script play-doom-web.sh n\u00e3o encontrado")
+        raise RuntimeError("play-doom-web.sh script not found")
     _svc_spawn(["/root/play-doom-web.sh"], "/tmp/doom-start.log", cwd="/root")
-    return "Doom Web iniciando (porta 8080 em ~2s)"
+    return "Doom Web starting (port 8080 in ~2s)"
 
 
 def _svc_stop_doom():
@@ -589,16 +589,16 @@ def _svc_stop_doom():
     pids = _doom_pids()
     if pids:
         _terminate_pids(pids, 2.0, kill_after=True)
-    return "Doom Web parado"
+    return "Doom Web stopped"
 
 
 def _svc_start_vnc():
     if _vnc_pids():
-        return "Desktop VNC j\u00e1 est\u00e1 rodando"
+        return "VNC desktop is already running"
     if not os.path.isfile("/root/start-gui.sh"):
-        raise RuntimeError("script start-gui.sh n\u00e3o encontrado")
+        raise RuntimeError("start-gui.sh script not found")
     _svc_spawn(["/root/start-gui.sh"], "/tmp/start-gui.log", cwd="/root")
-    return "Desktop VNC iniciando (porta 5900 em alguns segundos)"
+    return "VNC desktop starting (port 5900 in a few seconds)"
 
 
 def _svc_stop_vnc():
@@ -611,15 +611,15 @@ def _svc_stop_vnc():
     pids = _vnc_pids()
     if pids:
         _terminate_pids(pids, 2.0, kill_after=True)
-    return "Desktop VNC parado"
+    return "VNC desktop stopped"
 
 
 def _svc_action(service, action):
     if service not in SERVICE_ACTIONS or action not in SERVICE_ACTIONS[service]:
-        raise ValueError("servico ou acao invalida")
+        raise ValueError("invalid service or action")
     with _svc_lock:
         if service in _svc_busy:
-            raise RuntimeError("ja existe uma acao em andamento para este servico")
+            raise RuntimeError("an action is already in progress for this service")
         _svc_busy.add(service)
     try:
         if service == "adguard":
@@ -629,7 +629,7 @@ def _svc_action(service, action):
                 msg = _svc_stop_adguard()
             else:
                 _svc_stop_adguard()
-                msg = _svc_start_adguard().replace("iniciado", "reiniciado")
+                msg = _svc_start_adguard().replace("started", "restarted")
         elif service == "portal":
             pid = os.getpid()
             helper = ("sleep 1.0; kill -TERM %d 2>/dev/null; sleep 0.3; kill -KILL %d 2>/dev/null; "
@@ -637,7 +637,7 @@ def _svc_action(service, action):
             subprocess.Popen(["/bin/busybox", "sh", "-c", helper],
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
-            msg = "Portal reiniciando (~2s)"
+            msg = "Portal restarting (~2s)"
         elif service == "tailscale":
             if action == "start":
                 msg = _svc_start_tailscale()
@@ -645,7 +645,7 @@ def _svc_action(service, action):
                 msg = _svc_stop_tailscale()
             else:
                 _svc_stop_tailscale()
-                msg = _svc_start_tailscale().replace("iniciado", "reiniciado")
+                msg = _svc_start_tailscale().replace("started", "restarted")
         elif service == "webdav":
             if action == "start":
                 msg = _svc_start_webdav()
@@ -653,7 +653,7 @@ def _svc_action(service, action):
                 msg = _svc_stop_webdav()
             else:
                 _svc_stop_webdav()
-                msg = _svc_start_webdav().replace("iniciado", "reiniciado")
+                msg = _svc_start_webdav().replace("started", "restarted")
         elif service == "ssh":
             if action == "start":
                 msg = _svc_start_ssh()
@@ -661,7 +661,7 @@ def _svc_action(service, action):
                 msg = _svc_stop_ssh()
             else:
                 _svc_stop_ssh()
-                msg = _svc_start_ssh().replace("iniciado", "reiniciado")
+                msg = _svc_start_ssh().replace("started", "restarted")
         elif service == "doom":
             if action == "start":
                 msg = _svc_start_doom()
@@ -669,7 +669,7 @@ def _svc_action(service, action):
                 msg = _svc_stop_doom()
             else:
                 _svc_stop_doom()
-                msg = _svc_start_doom().replace("iniciando", "reiniciando")
+                msg = _svc_start_doom().replace("starting", "restarting")
         elif service == "vnc":
             if action == "start":
                 msg = _svc_start_vnc()
@@ -677,9 +677,9 @@ def _svc_action(service, action):
                 msg = _svc_stop_vnc()
             else:
                 _svc_stop_vnc()
-                msg = _svc_start_vnc().replace("iniciando", "reiniciando")
+                msg = _svc_start_vnc().replace("starting", "restarting")
         else:
-            raise ValueError("servico invalido")
+            raise ValueError("invalid service")
         try:
             with open("/root/service-action.log", "a") as f:
                 f.write("%s service=%s action=%s ok: %s\n" %
@@ -690,7 +690,7 @@ def _svc_action(service, action):
     except Exception as e:
         try:
             with open("/root/service-action.log", "a") as f:
-                f.write("%s service=%s action=%s ERRO: %s\n" %
+                f.write("%s service=%s action=%s ERROR: %s\n" %
                         (time.strftime("%Y-%m-%d %H:%M:%S"), service, action, e))
         except Exception:
             pass
@@ -707,28 +707,28 @@ def _services(tcp, udp):
         return port in udp or port in tcp
     return [
         {"id": "adguard", "name": "AdGuard Home", "port": 3000, "proto": "http", "kind": "http",
-         "online": ot(3000), "desc": "DNS/DHCP, filtros e painel (admin)", "hint": "",
+         "online": ot(3000), "desc": "DNS/DHCP, filters and dashboard (admin)", "hint": "",
          "control": "adguard", "actions": ["start", "stop", "restart"]},
-        {"id": "dns", "name": "DNS do AdGuard", "port": 53, "proto": "dns", "kind": "none",
-         "online": ou(53), "desc": "DNS da rede (TCP/UDP 53)", "hint": "",
+        {"id": "dns", "name": "AdGuard DNS", "port": 53, "proto": "dns", "kind": "none",
+         "online": ou(53), "desc": "Network DNS (TCP/UDP 53)", "hint": "",
          "control": "adguard", "actions": ["start", "stop", "restart"]},
-        {"id": "portal", "name": "Painel de Sa\u00fade", "port": 8082, "proto": "http", "kind": "http",
-         "online": ot(8082), "desc": "Esta p\u00e1gina (monitor do servidor)", "hint": "",
+        {"id": "portal", "name": "Health Dashboard", "port": 8082, "proto": "http", "kind": "http",
+         "online": ot(8082), "desc": "This page (server monitor)", "hint": "",
          "control": "portal", "actions": ["restart"]},
         {"id": "doom", "name": "Doom Web", "port": 8080, "proto": "http", "kind": "http",
-         "online": ot(8080), "desc": "Jogo no navegador (Freedoom)", "hint": "",
+         "online": ot(8080), "desc": "Browser game (Freedoom)", "hint": "",
          "control": "doom", "actions": ["start", "stop", "restart"]},
-        {"id": "vnc", "name": "Desktop VNC", "port": 5900, "proto": "vnc", "kind": "vnc",
-         "online": ot(5900), "desc": "Desktop IceWM via VNC (sob demanda)", "hint": "",
+        {"id": "vnc", "name": "VNC Desktop", "port": 5900, "proto": "vnc", "kind": "vnc",
+         "online": ot(5900), "desc": "XFCE desktop over VNC (on demand)", "hint": "",
          "control": "vnc", "actions": ["start", "stop", "restart"]},
-        {"id": "webdav", "name": "WebDAV (arquivos)", "port": 8083, "proto": "http", "kind": "http",
-         "online": ot(8083), "desc": "Compartilhamento /srv/share (usu\u00e1rio share, digest auth)", "hint": "",
+        {"id": "webdav", "name": "WebDAV (files)", "port": 8083, "proto": "http", "kind": "http",
+         "online": ot(8083), "desc": "Shared folder /srv/share (user share, digest auth)", "hint": "",
          "control": "webdav", "actions": ["start", "stop", "restart"]},
         {"id": "ssh", "name": "SSH + SFTP (dropbear)", "port": 22, "proto": "ssh", "kind": "ssh",
-         "online": ot(22), "desc": "Acesso root via chave cybook_key (SFTP inclu\u00eddo)", "hint": "root@" + HOSTNAME,
+         "online": ot(22), "desc": "Root access via SSH key (SFTP included)", "hint": "root@" + HOSTNAME,
          "control": "ssh", "actions": ["start", "stop", "restart"]},
         {"id": "tailscale", "name": "Tailscale VPN", "port": None, "proto": "vpn", "kind": "none",
-         "online": _tailscale_online(), "desc": "VPN tailnet + acesso remoto (userspace, sem exit node)", "hint": "",
+         "online": _tailscale_online(), "desc": "Tailnet VPN + remote access (userspace, no exit node)", "hint": "",
          "control": "tailscale", "actions": ["start", "stop", "restart"]},
     ]
 
@@ -855,7 +855,7 @@ def _history_events(samples, from_ts=None, to_ts=None):
             continue
         if in_range(t):
             raw.append({"t": t, "t_end": t, "count": 1, "type": "reboot", "severity": "info",
-                        "title": "Boot / reboot", "detail": "Sistema iniciou (SNTP sincronizado)"})
+                        "title": "Boot / reboot", "detail": "System started (SNTP synchronized)"})
     def add(t, typ, sev, title, detail):
         if in_range(t):
             raw.append({"t": t, "t_end": t, "count": 1, "type": typ, "severity": sev,
@@ -866,27 +866,27 @@ def _history_events(samples, from_ts=None, to_ts=None):
         avail = s.get("mem_avail_mb")
         if mem is not None and (mem >= 85.0 or (avail is not None and avail < 25.0)):
             sev = "crit" if (mem >= 92.0 or (avail is not None and avail < 12.0)) else "warn"
-            detail = "RAM usada %.1f%%" % mem + ((" · disponível %.1f MB" % avail) if avail is not None else "")
-            add(t, "memoria", sev, "Pressão de memória", detail)
+            detail = "RAM used %.1f%%" % mem + ((" · available %.1f MB" % avail) if avail is not None else "")
+            add(t, "memoria", sev, "Memory pressure", detail)
         swap = s.get("swap")
         swap_mb = s.get("swap_used_mb")
         if swap is not None and (swap >= 30.0 or (swap_mb is not None and swap_mb >= 100.0)):
             sev = "crit" if (swap >= 60.0 or (swap_mb is not None and swap_mb >= 250.0)) else "warn"
-            detail = "Swap usado %.1f%%" % swap + ((" · %.1f MB" % swap_mb) if swap_mb is not None else "")
-            add(t, "swap", sev, "Uso de swap", detail)
+            detail = "Swap used %.1f%%" % swap + ((" · %.1f MB" % swap_mb) if swap_mb is not None else "")
+            add(t, "swap", sev, "Swap usage", detail)
         disk = s.get("disk")
         if disk is not None and disk >= 85.0:
             sev = "crit" if disk >= 92.0 else "warn"
             free_gb = s.get("disk_free_gb")
-            detail = "Disco usado %.1f%%" % disk + ((" · livre %.2f GB" % free_gb) if free_gb is not None else "")
-            add(t, "disco", sev, "Disco quase cheio", detail)
+            detail = "Disk used %.1f%%" % disk + ((" · free %.2f GB" % free_gb) if free_gb is not None else "")
+            add(t, "disco", sev, "Disk almost full", detail)
         cpu = s.get("cpu")
         if cpu is not None and cpu >= 90.0:
-            add(t, "cpu", "warn", "CPU alta", "CPU em %.1f%% (amostra de 1 s)" % cpu)
+            add(t, "cpu", "warn", "High CPU", "CPU at %.1f%% (1 s sample)" % cpu)
         load = s.get("load")
         if load is not None and load >= 2.0:
-            add(t, "carga", "warn", "Carga alta", "Load average 1 min = %.2f" % load)
-    # Agrupa eventos do mesmo tipo (exceto reboot) em episódios dentro de 1 h
+            add(t, "carga", "warn", "High load", "Load average 1 min = %.2f" % load)
+    # Group events of the same type (except reboot) into episodes within 1 h
     raw.sort(key=lambda e: (e["t"], e["type"]))
     events = []
     last = {}
@@ -1139,18 +1139,18 @@ class ShellSession:
 
 def _safe_path(p):
     if not p or "\x00" in p:
-        raise ValueError("caminho invalido")
+        raise ValueError("invalid path")
     rp = os.path.realpath(os.path.join("/", p))
     for d in FILE_DENY:
         if rp == d or rp.startswith(d + "/"):
-            raise ValueError("caminho nao permitido")
+            raise ValueError("path not allowed")
     return rp
 
 
 def _list_dir(path):
     rp = _safe_path(path or "/")
     if not os.path.isdir(rp):
-        raise FileNotFoundError("diretorio nao encontrado")
+        raise FileNotFoundError("directory not found")
     entries = []
     for name in os.listdir(rp):
         full = os.path.join(rp, name)
@@ -1193,15 +1193,15 @@ def _run_system_action(action):
     except Exception as e:
         try:
             with open("/root/system-action.log", "a") as f:
-                f.write("erro ao executar system-action: %r\n" % (e,))
+                f.write("error running system-action: %r\n" % (e,))
         except Exception:
             pass
 
 
 PAGE = r"""<!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8">
+<html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cybook - Painel de Saúde</title>
+<title>Cybook - Health Dashboard</title>
 <style>
 :root{color-scheme:dark;--bg:#0c1117;--card:#151d26;--card2:#111821;--line:#243140;--tx:#e7eef6;--mut:#8ba0b6;--dim:#65798d;--ok:#39c177;--warn:#f1a53a;--bad:#e5484d;--acc:#4cc9f0}
 *{box-sizing:border-box}
@@ -1305,7 +1305,7 @@ input[type=search],input[type=text]{background:#0d141c;border:1px solid var(--li
 .tabpanel.active{display:block}
 .tabpanel > .card{margin-bottom:0}
 
-/* ---------- Histórico ---------- */
+/* ---------- History ---------- */
 .histfilters{gap:10px}
 .histfilters label{display:flex;align-items:center;gap:5px;color:var(--mut);font-size:12px}
 input[type=datetime-local]{background:#0d141c;border:1px solid var(--line);color:var(--tx);border-radius:8px;padding:5px 7px;font-size:12px}
@@ -1347,60 +1347,60 @@ canvas.chart{width:100%;height:190px;display:block;cursor:crosshair}
 </style></head><body>
 <div class="wrap">
 <header>
-  <div><h1>Cybook <span class="muted">·</span> Painel de Saúde</h1>
+  <div><h1>Cybook <span class="muted">·</span> Health Dashboard</h1>
   <div class="sub"><span class="live" id="livedot"></span><span id="hostline">--</span></div></div>
   <div class="spacer"></div>
   <span class="pill" id="upd">--</span>
-  <button class="btn" id="btnPause">Pausar</button>
-  <button class="btn" id="btnRefresh">Atualizar</button>
-  <button class="btn warn" id="btnReboot" title="Para o AdGuard com seguranca, grava no SD e reinicia">Reiniciar</button>
-  <button class="btn danger" id="btnShutdown" title="Para o AdGuard com seguranca, grava no SD e desliga">Desligar</button>
+  <button class="btn" id="btnPause">Pause</button>
+  <button class="btn" id="btnRefresh">Refresh</button>
+  <button class="btn warn" id="btnReboot" title="Safely stops AdGuard, flushes to SD and reboots">Reboot</button>
+  <button class="btn danger" id="btnShutdown" title="Safely stops AdGuard, flushes to SD and shuts down">Shut down</button>
 </header>
 
 <nav class="tabs" id="tabs">
-  <button class="tabbtn active" data-tab="dashboard">Painel</button>
-  <button class="tabbtn" data-tab="processes">Processos</button>
+  <button class="tabbtn active" data-tab="dashboard">Dashboard</button>
+  <button class="tabbtn" data-tab="processes">Processes</button>
   <button class="tabbtn" data-tab="shell">Shell</button>
-  <button class="tabbtn" data-tab="files">Arquivos</button>
-  <button class="tabbtn" data-tab="history">Histórico</button>
+  <button class="tabbtn" data-tab="files">Files</button>
+  <button class="tabbtn" data-tab="history">History</button>
 </nav>
 
 <div id="tab-dashboard" class="tabpanel active">
 <div class="grid">
   <section class="card col4">
-    <h2>Bateria</h2>
+    <h2>Battery</h2>
     <div class="row">
       <div class="batt"><i id="battlvl"></i></div>
       <div><span class="big" id="battpct">--</span><span class="big">%</span><span class="bolt" id="bolt"></span>
       <div class="muted small" id="battstatus">--</div></div>
     </div>
     <div class="kv">
-      <span class="k">Tensão</span><span id="battvolt">--</span>
-      <span class="k">Corrente</span><span id="battcurr">--</span>
-      <span class="k">Saúde</span><span id="batthealth">--</span>
+      <span class="k">Voltage</span><span id="battvolt">--</span>
+      <span class="k">Current</span><span id="battcurr">--</span>
+      <span class="k">Health</span><span id="batthealth">--</span>
       <span class="k">USB</span><span id="battusb">--</span>
     </div>
   </section>
 
   <section class="card col4">
-    <h2>Processamento (CPU)</h2>
+    <h2>Processing (CPU)</h2>
     <div class="row"><div class="big" id="cpupct">--%</div>
       <div class="muted small" id="cpumodel">--</div></div>
     <div class="bar"><i id="cpubar"></i></div>
     <div class="det"><span>Load <b id="loadavg">--</b></span><span id="cputemp">Temp --</span></div>
-    <div class="det"><span>Freq <b id="cpufreq">--</b></span><span id="cpuinfo2">1 núcleo</span></div>
+    <div class="det"><span>Freq <b id="cpufreq">--</b></span><span id="cpuinfo2">1 core</span></div>
   </section>
 
   <section class="card col4">
-    <h2>Memória RAM</h2>
+    <h2>Memory (RAM)</h2>
     <div class="row"><div class="big" id="mempct">--%</div><div class="muted small" id="memused">--</div></div>
     <div class="bar"><i id="membar"></i></div>
-    <div class="det"><span>Disponível <b id="memavail">--</b></span><span>Livre <b id="memfree">--</b></span></div>
+    <div class="det"><span>Available <b id="memavail">--</b></span><span>Free <b id="memfree">--</b></span></div>
     <div class="det"><span>Cache/Buffers <b id="memcache">--</b></span></div>
   </section>
 
   <section class="card col4">
-    <h2>Armazenamento</h2>
+    <h2>Storage</h2>
     <div class="storblk">
       <div class="subhead"><span>Swap</span><span class="muted small" id="swapused">--</span></div>
       <div class="row"><div class="big" id="swappct">--%</div></div>
@@ -1408,46 +1408,46 @@ canvas.chart{width:100%;height:190px;display:block;cursor:crosshair}
       <div class="det"><span id="swapdev">--</span></div>
     </div>
     <div class="storblk">
-      <div class="subhead"><span>Disco (SD)</span><span class="muted small" id="diskused">--</span></div>
+      <div class="subhead"><span>Disk (SD)</span><span class="muted small" id="diskused">--</span></div>
       <div class="row"><div class="big" id="diskpct">--%</div></div>
       <div class="bar"><i id="diskbar"></i></div>
-      <div class="det"><span>Total <b id="disktotal">--</b></span><span>Livre <b id="diskfree">--</b></span></div>
+      <div class="det"><span>Total <b id="disktotal">--</b></span><span>Free <b id="diskfree">--</b></span></div>
     </div>
   </section>
 
   <section class="card col4">
-    <h2>Rede</h2>
+    <h2>Network</h2>
     <div class="kv">
       <span class="k">Interface</span><span id="netif">--</span>
       <span class="k">IP</span><span id="netip">--</span>
       <span class="k">Wi-Fi</span><span id="netssid">--</span>
-      <span class="k">Canal</span><span id="netfreq">--</span>
-      <span class="k">Sinal</span><span id="signal">--</span>
+      <span class="k">Channel</span><span id="netfreq">--</span>
+      <span class="k">Signal</span><span id="signal">--</span>
       <span class="k">RX</span><span id="rxrate">--</span>
       <span class="k">TX</span><span id="txrate">--</span>
       <span class="k">Internet</span><span id="speedout">--</span>
     </div>
     <div class="tools" style="margin-top:10px;margin-bottom:0">
-      <button class="btn small" id="btnSpeed">Testar velocidade</button>
+      <button class="btn small" id="btnSpeed">Run speed test</button>
       <span class="muted small" id="speedmeta"></span>
     </div>
   </section>
 
   <section class="card col4">
-    <h2>Sistema</h2>
+    <h2>System</h2>
     <div class="kv">
-      <span class="k">Modelo</span><span id="sysmodel">--</span>
+      <span class="k">Model</span><span id="sysmodel">--</span>
       <span class="k">Hostname</span><span id="syshost">--</span>
       <span class="k">Uptime</span><span id="uptime">--</span>
       <span class="k">Kernel</span><span id="kernel">--</span>
-      <span class="k">Serviços</span><span id="sysservices">--</span>
-      <span class="k">Processos</span><span id="sysprocs">--</span>
-      <span class="k">Agora</span><span id="nowtime">--</span>
+      <span class="k">Services</span><span id="sysservices">--</span>
+      <span class="k">Processes</span><span id="sysprocs">--</span>
+      <span class="k">Now</span><span id="nowtime">--</span>
     </div>
   </section>
 
   <section class="card col12">
-    <h2>Serviços</h2>
+    <h2>Services</h2>
     <div id="services"></div>
   </section>
 
@@ -1456,10 +1456,10 @@ canvas.chart{width:100%;height:190px;display:block;cursor:crosshair}
 
 <div id="tab-processes" class="tabpanel">
   <section class="card col12 htopcard">
-    <h2>Processos <span class="muted small" id="procsummary"></span></h2>
+    <h2>Processes <span class="muted small" id="procsummary"></span></h2>
     <div class="tools">
-      <input type="search" id="filter" placeholder="Filtrar por nome, usuário ou PID...">
-      <span class="muted small">Estilo htop · clique no cabeçalho para ordenar · PID 1 e este painel são protegidos</span>
+      <input type="search" id="filter" placeholder="Filter by name, user or PID...">
+      <span class="muted small">htop style · click a column header to sort · PID 1 and this dashboard are protected</span>
     </div>
     <div style="overflow-x:auto">
       <table>
@@ -1467,7 +1467,7 @@ canvas.chart{width:100%;height:190px;display:block;cursor:crosshair}
           <th data-sort="pid">PID</th><th data-sort="user">USER</th><th data-sort="nice">NI</th>
           <th data-sort="virt">VIRT</th><th data-sort="rss">RES</th><th data-sort="state">S</th>
           <th data-sort="cpu">CPU%</th><th data-sort="mem">MEM%</th><th data-sort="time">TIME+</th>
-          <th data-sort="cmd">COMANDO</th><th>Ações</th>
+          <th data-sort="cmd">COMMAND</th><th>Actions</th>
         </tr></thead>
         <tbody id="proctbody"></tbody>
       </table>
@@ -1477,16 +1477,16 @@ canvas.chart{width:100%;height:190px;display:block;cursor:crosshair}
 
 <div id="tab-shell" class="tabpanel">
   <section class="card col12" id="shellcard">
-    <h2>Shell virtual <span class="muted small" id="shellstatus"></span></h2>
+    <h2>Virtual shell <span class="muted small" id="shellstatus"></span></h2>
     <div class="shellbar">
       <button class="btn small" id="btnShellCtrlC">Ctrl+C</button>
-      <button class="btn small" id="btnShellClear">Limpar</button>
-      <button class="btn small" id="btnShellClose">Fechar</button>
+      <button class="btn small" id="btnShellClear">Clear</button>
+      <button class="btn small" id="btnShellClose">Close</button>
     </div>
     <pre id="shellout" class="term"></pre>
     <form id="shellform" class="shellform" autocomplete="off">
       <span class="prompt">$</span>
-      <input id="shellinput" type="text" autocomplete="off" spellcheck="false" placeholder="Digite um comando e pressione Enter (root)">
+      <input id="shellinput" type="text" autocomplete="off" spellcheck="false" placeholder="Type a command and press Enter (root)">
     </form>
   </section>
 
@@ -1494,20 +1494,20 @@ canvas.chart{width:100%;height:190px;display:block;cursor:crosshair}
 
 <div id="tab-files" class="tabpanel">
   <section class="card col12" id="filescard">
-    <h2>Arquivos <span class="muted small" id="filesinfo"></span></h2>
+    <h2>Files <span class="muted small" id="filesinfo"></span></h2>
     <div class="tools filetools">
-      <button class="btn small" id="btnFilesUp">↑ Subir</button>
+      <button class="btn small" id="btnFilesUp">↑ Up</button>
       <input type="text" id="filespath" class="pathin" spellcheck="false" placeholder="/">
-      <button class="btn small" id="btnFilesGo">Ir</button>
-      <button class="btn small" id="btnFilesRefresh">Atualizar</button>
-      <button class="btn small" id="btnFilesMkdir">Nova pasta</button>
-      <button class="btn small" id="btnFilesUpload">Enviar arquivo</button>
+      <button class="btn small" id="btnFilesGo">Go</button>
+      <button class="btn small" id="btnFilesRefresh">Refresh</button>
+      <button class="btn small" id="btnFilesMkdir">New folder</button>
+      <button class="btn small" id="btnFilesUpload">Upload file</button>
       <input type="file" id="filesup" multiple style="display:none">
       <span class="muted small" id="filesstatus"></span>
     </div>
     <div style="overflow-x:auto">
       <table class="filetable">
-        <thead><tr><th>Nome</th><th>Tamanho</th><th>Modificado</th><th>Permissões</th><th>Ações</th></tr></thead>
+        <thead><tr><th>Name</th><th>Size</th><th>Modified</th><th>Permissions</th><th>Actions</th></tr></thead>
         <tbody id="filestbody"></tbody>
       </table>
     </div>
@@ -1516,13 +1516,13 @@ canvas.chart{width:100%;height:190px;display:block;cursor:crosshair}
 
 <div id="tab-history" class="tabpanel">
   <section class="card col12">
-    <h2>Histórico <span class="muted small" id="histmeta"></span></h2>
+    <h2>History <span class="muted small" id="histmeta"></span></h2>
     <div class="tools histfilters">
-      <label>De <input type="datetime-local" id="histFrom" step="60"></label>
-      <label>Até <input type="datetime-local" id="histTo" step="60"></label>
-      <button class="btn small" id="btnHistApply">Aplicar filtro</button>
-      <button class="btn small" id="btnHistReset">Todo o período</button>
-      <button class="btn small" id="btnHistReload">Atualizar dados</button>
+      <label>From <input type="datetime-local" id="histFrom" step="60"></label>
+      <label>To <input type="datetime-local" id="histTo" step="60"></label>
+      <button class="btn small" id="btnHistApply">Apply filter</button>
+      <button class="btn small" id="btnHistReset">Full range</button>
+      <button class="btn small" id="btnHistReload">Reload data</button>
       <span class="muted small" id="histstatus"></span>
     </div>
     <div id="histLoading" class="histloading">
@@ -1549,13 +1549,13 @@ canvas.chart{width:100%;height:190px;display:block;cursor:crosshair}
           </svg>
         </div></div>
       </div>
-      <div class="dog-caption">Buscando o histórico... o mini schnauzer está correndo atrás do próprio rabo!</div>
+      <div class="dog-caption">Loading history... the mini schnauzer is chasing its own tail!</div>
     </div>
-    <div id="histEmpty" class="muted" style="display:none;padding:18px 0">Sem dados.</div>
+    <div id="histEmpty" class="muted" style="display:none;padding:18px 0">No data.</div>
     <div id="histContent" style="display:none">
       <div id="histCharts" class="hist-grid"></div>
       <div class="hist-events-wrap">
-        <h3>Eventos e alertas</h3>
+        <h3>Events and alerts</h3>
         <div id="histEventLegend" class="hist-legend"></div>
         <div id="histEventStrip" class="hist-ev-strip"></div>
         <div id="histEvents" class="hist-events"></div>
@@ -1598,17 +1598,17 @@ function fmtDate(ts){ return new Date(ts*1000).toLocaleString(); }
 function render(d){
   lastData = d;
   byId("hostline").textContent = d.hostname + " · " + d.kernel + " · " + d.machine;
-  byId("upd").textContent = "Atualizado " + d.now;
+  byId("upd").textContent = "Updated " + d.now;
   const b = d.battery || {};
   if(b.error){
-    byId("battpct").textContent="--"; byId("battstatus").textContent="erro: "+b.error; byId("bolt").textContent="";
+    byId("battpct").textContent="--"; byId("battstatus").textContent="error: "+b.error; byId("bolt").textContent="";
     byId("battvolt").textContent="--"; byId("battcurr").textContent="--"; byId("batthealth").textContent="--"; byId("battusb").textContent="--";
     setBar(byId("battlvl"),0,"var(--bad)");
   } else {
     const pct = b.capacity ?? 0;
     byId("battpct").textContent=pct;
     setBar(byId("battlvl"), pct, battColor(pct));
-    const S={charging:"CARREGANDO",discharging:"DESCARREGANDO",full:"CHEIA",not_charging:"NÃO CARREGANDO",absent:"SEM BATERIA"};
+    const S={charging:"CHARGING",discharging:"DISCHARGING",full:"FULL",not_charging:"NOT CHARGING",absent:"NO BATTERY"};
     byId("battstatus").textContent = S[b.status] || b.status || "--";
     byId("bolt").textContent = b.charging ? "⚡" : "";
     byId("battvolt").textContent = (b.voltage_mv/1000).toFixed(2)+" V";
@@ -1616,8 +1616,8 @@ function render(d){
     if(b.charging && b.charge_current_ma>0) cur="+"+b.charge_current_ma.toFixed(0)+" mA";
     else if(b.discharge_current_ma>0) cur="-"+b.discharge_current_ma.toFixed(0)+" mA";
     byId("battcurr").textContent=cur;
-    byId("batthealth").textContent = b.health==="good" ? "boa" : "RUIM";
-    byId("battusb").textContent = b.vbus ? "plugado" : "não";
+    byId("batthealth").textContent = b.health==="good" ? "good" : "BAD";
+    byId("battusb").textContent = b.vbus ? "plugged in" : "no";
   }
   const c = d.cpu;
   byId("cpupct").textContent = c.percent.toFixed(1)+"%";
@@ -1626,7 +1626,7 @@ function render(d){
   byId("loadavg").textContent = d.load.map(x=>x.toFixed(2)).join("  ");
   byId("cputemp").textContent = c.temp_c!=null ? ("Temp "+c.temp_c.toFixed(1)+" °C") : "Temp —";
   byId("cpufreq").textContent = c.freq_mhz ? (c.freq_mhz+" MHz") : "—";
-  byId("cpuinfo2").textContent = (c.cores||1)+" núcleo"+(c.cores>1?"s":"");
+  byId("cpuinfo2").textContent = (c.cores||1)+" core"+(c.cores>1?"s":"");
   const m = d.memory;
   byId("mempct").textContent = m.used_pct.toFixed(0)+"%";
   byId("memused").textContent = fmtMB(m.used_mb)+" / "+fmtMB(m.total_mb);
@@ -1636,12 +1636,12 @@ function render(d){
   byId("memcache").textContent = fmtMB(m.cache_mb);
   const sw = d.swap;
   byId("swappct").textContent = sw.total_mb>0 ? sw.used_pct.toFixed(0)+"%" : "—";
-  byId("swapused").textContent = sw.total_mb>0 ? (fmtMB(sw.used_mb)+" / "+fmtMB(sw.total_mb)) : "sem swap";
+  byId("swapused").textContent = sw.total_mb>0 ? (fmtMB(sw.used_mb)+" / "+fmtMB(sw.total_mb)) : "no swap";
   setBar(byId("swapbar"), sw.total_mb>0?sw.used_pct:0, colorFor(sw.used_pct,true));
-  byId("swapdev").textContent = sw.devices.length ? sw.devices.map(x=>x.file+" ("+x.size_mb+" MB)").join(", ") : "nenhum swap ativo";
+  byId("swapdev").textContent = sw.devices.length ? sw.devices.map(x=>x.file+" ("+x.size_mb+" MB)").join(", ") : "no active swap";
   const dk = d.disk;
   byId("diskpct").textContent = dk.used_pct.toFixed(0)+"%";
-  byId("diskused").textContent = dk.used_gb.toFixed(2)+" GB usados";
+  byId("diskused").textContent = dk.used_gb.toFixed(2)+" GB used";
   setBar(byId("diskbar"), dk.used_pct, colorFor(dk.used_pct,true));
   byId("disktotal").textContent = dk.total_gb.toFixed(1)+" GB";
   byId("diskfree").textContent = dk.free_gb.toFixed(1)+" GB";
@@ -1656,8 +1656,8 @@ function render(d){
   if(n.freq_mhz){
     const f = Number(n.freq_mhz);
     let ch = "";
-    if(f >= 2412 && f <= 2484) ch = " (canal " + (f===2484 ? 14 : (f-2407)/5) + ")";
-    else if(f >= 5000) ch = " (canal " + (f-5000)/5 + ")";
+    if(f >= 2412 && f <= 2484) ch = " (channel " + (f===2484 ? 14 : (f-2407)/5) + ")";
+    else if(f >= 5000) ch = " (channel " + (f-5000)/5 + ")";
     byId("netfreq").textContent = n.freq_mhz + " MHz" + ch;
   } else byId("netfreq").textContent = "—";
   if(n.signal_dbm!=null){
@@ -1669,8 +1669,8 @@ function render(d){
   byId("nowtime").textContent = new Date(d.time*1000).toLocaleString();
   const svcList = d.services || [];
   const svcOnline = svcList.filter(s=>s.online).length;
-  byId("sysservices").textContent = svcOnline + " de " + svcList.length + " online";
-  byId("sysprocs").textContent = (d.process_count||0) + " (" + (d.running||0) + " rodando)";
+  byId("sysservices").textContent = svcOnline + " of " + svcList.length + " online";
+  byId("sysprocs").textContent = (d.process_count||0) + " (" + (d.running||0) + " running)";
   renderSpeed(d.speedtest || null);
   const svcHost = location.hostname || "127.0.0.1";
   const box = byId("services"); box.innerHTML="";
@@ -1692,15 +1692,15 @@ function render(d){
     }
     const pill=document.createElement("span"); pill.className="pill "+(s.online?"ok":"off"); pill.style.marginLeft="8px";
     pill.textContent = s.proto==="dns" ? (s.online?"online :53":"offline") :
-                       s.proto==="vpn" ? (s.online?"online":"parado") :
-                       (s.online ? ("online :"+s.port) : "parado");
+                       s.proto==="vpn" ? (s.online?"online":"stopped") :
+                       (s.online ? ("online :"+s.port) : "stopped");
     line.appendChild(pill);
     info.appendChild(line);
     const desc=document.createElement("div"); desc.className="desc"; desc.textContent=s.desc; info.appendChild(desc);
     if(!s.online && s.hint){ const h=document.createElement("div"); h.className="hint"; h.textContent=s.hint; info.appendChild(h); }
     if(s.control && s.actions && s.actions.length){
       const bar=document.createElement("div"); bar.className="svc-actions";
-      const labels={start:"Iniciar", stop:"Parar", restart:"Reiniciar"};
+      const labels={start:"Start", stop:"Stop", restart:"Restart"};
       for(const act of s.actions){
         const b=document.createElement("button");
         b.className="btn small"+(act==="stop"?" danger":act==="restart"?" warn":"");
@@ -1762,7 +1762,7 @@ function makeProcRow(p){
   c.memTxt=document.createElement("span"); c.memTxt.className="mtxt";
   c.memBox.appendChild(c.memFill); c.memBox.appendChild(c.memTxt); c.memTd.appendChild(c.memBox);
   if(p.protected){
-    const sp=document.createElement("span"); sp.className="muted small"; sp.textContent="protegido"; c.act.appendChild(sp);
+    const sp=document.createElement("span"); sp.className="muted small"; sp.textContent="protected"; c.act.appendChild(sp);
   } else {
     const b1=document.createElement("button"); b1.className="btn small danger"; b1.textContent="TERM"; b1.dataset.sig="15";
     const b2=document.createElement("button"); b2.className="btn small danger"; b2.textContent="KILL -9"; b2.dataset.sig="9"; b2.style.marginLeft="4px";
@@ -1807,7 +1807,7 @@ function updateProcesses(d){
     c.memTxt.textContent = p.mem_pct.toFixed(1)+"%";
     tbody.appendChild(tr);
   }
-  byId("procsummary").textContent = "· "+selected.length+" de "+procs.length+" processos · "+d.running+" rodando · ordenado por "+sortKey+(sortDir<0?" ↓":" ↑");
+  byId("procsummary").textContent = "· "+selected.length+" of "+procs.length+" processes · "+d.running+" running · sorted by "+sortKey+(sortDir<0?" ↓":" ↑");
 }
 
 byId("proctbody").addEventListener("click", ev => {
@@ -1826,14 +1826,14 @@ document.querySelectorAll("th[data-sort]").forEach(th => {
 });
 
 async function killPid(pid, sig, cmd){
-  const label = sig===9 ? "SIGKILL (forçar)" : "SIGTERM (encerrar)";
-  if(!confirm("Enviar "+label+" ao PID "+pid+"? Processo: "+cmd)) return;
+  const label = sig===9 ? "SIGKILL (force)" : "SIGTERM (terminate)";
+  if(!confirm("Send "+label+" to PID "+pid+"? Process: "+cmd)) return;
   try{
     const r=await fetch("/api/kill",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pid:pid,signal:sig})});
     const j=await r.json().catch(()=>({}));
-    if(r.ok && j.ok){ toast("Sinal "+sig+" enviado ao PID "+pid, true); refresh(); }
-    else toast("Falha: "+(j.error||("HTTP "+r.status)), false);
-  }catch(e){ toast("Falha: "+e, false); }
+    if(r.ok && j.ok){ toast("Signal "+sig+" sent to PID "+pid, true); refresh(); }
+    else toast("Error: "+(j.error||("HTTP "+r.status)), false);
+  }catch(e){ toast("Error: "+e, false); }
 }
 
 // ---------- Shell ----------
@@ -1855,21 +1855,21 @@ async function shellOpen(){
     if(!r.ok) throw new Error(j.error||("HTTP "+r.status));
     shellSid=j.id; shellOff=0;
     byId("shellout").textContent="";
-    byId("shellstatus").textContent="conectado · sessão "+shellSid.slice(0,6);
+    byId("shellstatus").textContent="connected · session "+shellSid.slice(0,6);
     byId("shellinput").focus();
     shellPoll();
-  }catch(e){ byId("shellstatus").textContent="erro: "+e.message; }
+  }catch(e){ byId("shellstatus").textContent="error: "+e.message; }
 }
 async function shellPoll(){
   if(!shellSid) return;
   try{
     const r=await fetch("/api/shell/output?id="+encodeURIComponent(shellSid)+"&offset="+shellOff,{cache:"no-store"});
-    if(r.status===404){ shellSid=null; byId("shellstatus").textContent="encerrado"; return; }
+    if(r.status===404){ shellSid=null; byId("shellstatus").textContent="closed"; return; }
     const j=await r.json();
     if(j.data) appendShell(j.data);
     if(typeof j.offset==="number") shellOff=j.offset;
     if(j.alive===false){
-      byId("shellstatus").textContent="sessão encerrada";
+      byId("shellstatus").textContent="session closed";
       shellSid=null; return;
     }
   }catch(e){}
@@ -1886,7 +1886,7 @@ async function shellClose(){
   const sid=shellSid; shellSid=null; shellOff=0;
   clearTimeout(shellTimer);
   if(sid){ try{ await fetch("/api/shell/close",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:sid})}); }catch(e){} }
-  byId("shellstatus").textContent="fechado";
+  byId("shellstatus").textContent="closed";
 }
 byId("btnShellClose").onclick=shellClose;
 byId("btnShellClear").onclick=()=>{ byId("shellout").textContent=""; };
@@ -1904,21 +1904,21 @@ byId("shellinput").addEventListener("keydown", e=>{
   else if(e.key==="ArrowDown"){ if(shellHIdx<shellHist.length-1){ shellHIdx++; byId("shellinput").value=shellHist[shellHIdx]||""; } else { shellHIdx=shellHist.length; byId("shellinput").value=""; } e.preventDefault(); }
 });
 
-// ---------- Arquivos ----------
+// ---------- Files ----------
 let curPath="/", curParent=null;
 function filesStatus(msg){ byId("filesstatus").textContent=msg||""; }
 async function filesLoad(path){
-  filesStatus("carregando...");
+  filesStatus("loading...");
   try{
     const r=await fetch("/api/files?path="+encodeURIComponent(path),{cache:"no-store"});
     const j=await r.json();
     if(!r.ok) throw new Error(j.error||("HTTP "+r.status));
     curPath=j.path; curParent=j.parent;
     byId("filespath").value=curPath;
-    byId("filesinfo").textContent = " · "+j.entries.length+" itens";
+    byId("filesinfo").textContent = " · "+j.entries.length+" items";
     filesStatus("");
     renderFiles(j);
-  }catch(e){ filesStatus("Erro: "+e.message); }
+  }catch(e){ filesStatus("Error: "+e.message); }
 }
 function renderFiles(d){
   const tb=byId("filestbody"); tb.innerHTML="";
@@ -1948,18 +1948,18 @@ function renderFiles(d){
     const tdMode=document.createElement("td"); tdMode.textContent=e.mode; tr.appendChild(tdMode);
     const tdAct=document.createElement("td"); tdAct.className="act";
     if(e.type!=="dir"){
-      const dl=document.createElement("a"); dl.href="/api/files/download?path="+encodeURIComponent(e.path); dl.textContent="Baixar"; dl.style.marginRight="10px";
+      const dl=document.createElement("a"); dl.href="/api/files/download?path="+encodeURIComponent(e.path); dl.textContent="Download"; dl.style.marginRight="10px";
       tdAct.appendChild(dl);
     }
-    const del=document.createElement("button"); del.className="btn small danger"; del.textContent="Excluir";
+    const del=document.createElement("button"); del.className="btn small danger"; del.textContent="Delete";
     del.onclick=async()=>{
-      if(!confirm("Excluir \""+e.name+"\"?\n\n"+e.path)) return;
+      if(!confirm("Delete \""+e.name+"\"?\n\n"+e.path)) return;
       try{
         const r=await fetch("/api/files/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:e.path,confirm:true})});
         const j=await r.json();
         if(!r.ok || !j.ok) throw new Error(j.error||("HTTP "+r.status));
-        toast("Excluído: "+e.name, true); filesLoad(curPath);
-      }catch(err){ toast("Erro ao excluir: "+err.message, false); }
+        toast("Deleted: "+e.name, true); filesLoad(curPath);
+      }catch(err){ toast("Delete error: "+err.message, false); }
     };
     tdAct.appendChild(del);
     tr.appendChild(tdAct);
@@ -1971,14 +1971,14 @@ byId("btnFilesGo").onclick=()=>{ filesLoad(byId("filespath").value || "/"); };
 byId("filespath").addEventListener("keydown",e=>{ if(e.key==="Enter"){ e.preventDefault(); filesLoad(byId("filespath").value||"/"); }});
 byId("btnFilesRefresh").onclick=()=>filesLoad(curPath);
 byId("btnFilesMkdir").onclick=async()=>{
-  const name=prompt("Nome da nova pasta:");
+  const name=prompt("New folder name:");
   if(!name) return;
   try{
     const r=await fetch("/api/files/mkdir",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:curPath,name:name})});
     const j=await r.json();
     if(!r.ok||!j.ok) throw new Error(j.error||("HTTP "+r.status));
-    toast("Pasta criada: "+name, true); filesLoad(curPath);
-  }catch(e){ toast("Erro: "+e.message, false); }
+    toast("Folder created: "+name, true); filesLoad(curPath);
+  }catch(e){ toast("Error: "+e.message, false); }
 };
 byId("btnFilesUpload").onclick=()=>byId("filesup").click();
 byId("filesup").addEventListener("change", async ()=>{
@@ -1986,27 +1986,27 @@ byId("filesup").addEventListener("change", async ()=>{
   if(!files.length) return;
   for(let i=0;i<files.length;i++){
     const f=files[i];
-    filesStatus("enviando "+f.name+" ("+(i+1)+"/"+files.length+")...");
+    filesStatus("uploading "+f.name+" ("+(i+1)+"/"+files.length+")...");
     try{
       const r=await fetch("/api/files/upload?path="+encodeURIComponent(curPath)+"&name="+encodeURIComponent(f.name),{method:"POST",body:f});
       const j=await r.json();
       if(!r.ok||!j.ok) throw new Error(j.error||("HTTP "+r.status));
-    }catch(e){ toast("Falha no upload de "+f.name+": "+e.message, false); }
+    }catch(e){ toast("Upload failed for "+f.name+": "+e.message, false); }
   }
   byId("filesup").value="";
-  filesStatus("upload concluído");
-  toast("Upload concluído", true);
+  filesStatus("upload complete");
+  toast("Upload complete", true);
   filesLoad(curPath);
 });
 
-// ---------- Histórico ----------
+// ---------- History ----------
 let histData=null, histLoaded=false, histLoadingFlag=false, histInstances=[];
 const HIST_CHARTS=[
   {key:"cpu", title:"CPU", unit:"%", color:"#4cc9f0", max:100, threshold:90, fmt:v=>v==null?"—":v.toFixed(1)+"%" },
-  {key:"mem", title:"Memória RAM", unit:"%", color:"#39c177", max:100, threshold:85, fmt:v=>v==null?"—":v.toFixed(1)+"%", extra:(i,s)=>s.mem_avail_mb[i]!=null?"disponível "+s.mem_avail_mb[i].toFixed(1)+" MB":null },
-  {key:"swap", title:"Swap", unit:"%", color:"#f1a53a", max:null, threshold:50, fmt:v=>v==null?"—":v.toFixed(1)+"%", extra:(i,s)=>s.swap_used_mb[i]!=null?s.swap_used_mb[i].toFixed(1)+" MB em uso":null },
-  {key:"load", title:"Carga (load 1 min)", unit:"", color:"#c06cf0", max:null, threshold:2, fmt:v=>v==null?"—":v.toFixed(2) },
-  {key:"disk", title:"Disco (SD)", unit:"%", color:"#f06a6a", max:100, threshold:85, fmt:v=>v==null?"—":v.toFixed(1)+"%", extra:(i,s)=>s.disk_free_gb[i]!=null?"livre "+s.disk_free_gb[i].toFixed(2)+" GB":null, empty:"sem dados de disco no período" }
+  {key:"mem", title:"Memory (RAM)", unit:"%", color:"#39c177", max:100, threshold:85, fmt:v=>v==null?"—":v.toFixed(1)+"%", extra:(i,s)=>s.mem_avail_mb[i]!=null?"available "+s.mem_avail_mb[i].toFixed(1)+" MB":null },
+  {key:"swap", title:"Swap", unit:"%", color:"#f1a53a", max:null, threshold:50, fmt:v=>v==null?"—":v.toFixed(1)+"%", extra:(i,s)=>s.swap_used_mb[i]!=null?s.swap_used_mb[i].toFixed(1)+" MB in use":null },
+  {key:"load", title:"Load (1 min avg)", unit:"", color:"#c06cf0", max:null, threshold:2, fmt:v=>v==null?"—":v.toFixed(2) },
+  {key:"disk", title:"Disk (SD)", unit:"%", color:"#f06a6a", max:100, threshold:85, fmt:v=>v==null?"—":v.toFixed(1)+"%", extra:(i,s)=>s.disk_free_gb[i]!=null?"free "+s.disk_free_gb[i].toFixed(2)+" GB":null, empty:"no disk data in range" }
 ];
 const HIST_COLORS={reboot:"#4cc9f0",memoria:"#f1a53a",swap:"#f1a53a",disco:"#e5484d",cpu:"#e5484d",carga:"#c06cf0"};
 function pad2(n){ return String(n).padStart(2,"0"); }
@@ -2045,7 +2045,7 @@ async function loadHistory(force){
   byId("histLoading").style.display="flex";
   byId("histContent").style.display="none";
   byId("histEmpty").style.display="none";
-  byId("histstatus").textContent="carregando...";
+  byId("histstatus").textContent="loading...";
   const t0=Date.now();
   try{
     const r=await fetch("/api/history",{cache:"no-store"});
@@ -2059,9 +2059,9 @@ async function loadHistory(force){
     renderHistory();
   }catch(e){
     byId("histEmpty").style.display="block";
-    byId("histEmpty").textContent="Erro ao carregar histórico: "+e.message;
-    byId("histstatus").textContent="erro";
-    toast("Erro no histórico: "+e.message,false);
+    byId("histEmpty").textContent="Error loading history: "+e.message;
+    byId("histstatus").textContent="error";
+    toast("History error: "+e.message,false);
   }finally{
     histLoadingFlag=false;
     byId("histLoading").style.display="none";
@@ -2073,31 +2073,31 @@ function renderHistory(){
   if(!s.t.length){
     byId("histContent").style.display="none";
     byId("histEmpty").style.display="block";
-    byId("histEmpty").textContent="Ainda não há amostras no histórico.";
-    byId("histmeta").textContent="0 amostras";
+    byId("histEmpty").textContent="No samples in history yet.";
+    byId("histmeta").textContent="0 samples";
     return;
   }
   if(!rng.idx.length){
     byId("histContent").style.display="none";
     byId("histEmpty").style.display="block";
-    byId("histEmpty").textContent="Sem amostras no período selecionado.";
-    byId("histmeta").textContent="0 amostras";
+    byId("histEmpty").textContent="No samples in the selected range.";
+    byId("histmeta").textContent="0 samples";
     return;
   }
   const events=(histData.events||[]).filter(e=>(e.t<=rng.to) && ((e.t_end||e.t)>=rng.from));
   byId("histEmpty").style.display="none";
   byId("histContent").style.display="block";
-  byId("histmeta").textContent=rng.idx.length+" amostras · "+new Date(rng.from*1000).toLocaleString()+" → "+new Date(rng.to*1000).toLocaleString()+" · "+events.length+" evento(s)";
+  byId("histmeta").textContent=rng.idx.length+" samples · "+new Date(rng.from*1000).toLocaleString()+" → "+new Date(rng.to*1000).toLocaleString()+" · "+events.length+" event(s)";
   renderHistEvents(events,rng);
   renderHistCharts(rng.idx,rng,events);
 }
 function renderHistEvents(events,rng){
   const legend=byId("histEventLegend");
-  legend.innerHTML='<span><i class="ev-reboot"></i>Reboot</span><span><i class="ev-memoria"></i>Memória/Swap</span><span><i class="ev-disco"></i>Disco/CPU</span><span><i class="ev-carga"></i>Carga</span>';
+  legend.innerHTML='<span><i class="ev-reboot"></i>Reboot</span><span><i class="ev-memoria"></i>Memory/Swap</span><span><i class="ev-disco"></i>Disk/CPU</span><span><i class="ev-carga"></i>Load</span>';
   const strip=byId("histEventStrip"); strip.innerHTML=""; hideHistTip();
   const span=Math.max(1,rng.to-rng.from);
   if(!events.length){
-    const sp=document.createElement("span"); sp.className="muted small"; sp.style.cssText="position:absolute;left:8px;top:5px"; sp.textContent="Nenhum evento no período"; strip.appendChild(sp);
+    const sp=document.createElement("span"); sp.className="muted small"; sp.style.cssText="position:absolute;left:8px;top:5px"; sp.textContent="No events in range"; strip.appendChild(sp);
   } else {
     for(const ev of events){
       const m=document.createElement("span"); m.className="hist-ev-mark ev-"+ev.type;
@@ -2105,7 +2105,7 @@ function renderHistEvents(events,rng){
       m.onmousemove=(e)=>{
         let html="<b>"+histEsc(ev.title)+"</b><br>"+new Date(ev.t*1000).toLocaleString();
         if(ev.t_end&&ev.t_end>ev.t) html+=" → "+new Date(ev.t_end*1000).toLocaleString();
-        html+="<br>"+histEsc(ev.detail); if(ev.count>1) html+="<br>("+ev.count+" amostras)";
+        html+="<br>"+histEsc(ev.detail); if(ev.count>1) html+="<br>("+ev.count+" samples)";
         showHistTip(html,e.clientX,e.clientY);
       };
       m.onmouseleave=hideHistTip;
@@ -2114,14 +2114,14 @@ function renderHistEvents(events,rng){
   }
   const box=byId("histEvents"); box.innerHTML="";
   if(!events.length){
-    const d=document.createElement("div"); d.className="hist-ev-row muted"; d.textContent="Nenhum reboot/alerta no período."; box.appendChild(d); return;
+    const d=document.createElement("div"); d.className="hist-ev-row muted"; d.textContent="No reboots/alerts in range."; box.appendChild(d); return;
   }
   for(const ev of events){
     const row=document.createElement("div"); row.className="hist-ev-row";
     const dot=document.createElement("span"); dot.style.cssText="display:inline-block;width:8px;height:8px;border-radius:2px;transform:rotate(45deg);background:"+(HIST_COLORS[ev.type]||"#8ba0b6")+";flex:0 0 auto";
     const tm=document.createElement("span"); tm.className="etime"; tm.textContent=new Date(ev.t*1000).toLocaleString();
     const title=document.createElement("span"); title.className="etitle"; title.textContent=ev.title;
-    const det=document.createElement("span"); det.className="edetail"; det.textContent=ev.detail+(ev.count>1?" ("+ev.count+" amostras)":"");
+    const det=document.createElement("span"); det.className="edetail"; det.textContent=ev.detail+(ev.count>1?" ("+ev.count+" samples)":"");
     row.appendChild(dot); row.appendChild(tm); row.appendChild(title); row.appendChild(det); box.appendChild(row);
   }
 }
@@ -2163,7 +2163,7 @@ function drawHistChart(inst,hoverIdx){
   for(let i=0;i<=3;i++){ const t=rng.from+span*i/3, x=ml+pw*i/3; ctx.textAlign=(i===0?"left":i===3?"right":"center"); ctx.fillText(fmtAxisTime(t,span),x,h-mb+6); }
   if(cfg.threshold!=null&&cfg.threshold<=maxV){
     const y=ypos(cfg.threshold); ctx.strokeStyle="rgba(241,165,58,.45)"; ctx.setLineDash([5,4]); ctx.beginPath(); ctx.moveTo(ml,y); ctx.lineTo(w-mr,y); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle="rgba(241,165,58,.9)"; ctx.textAlign="left"; ctx.textBaseline="bottom"; ctx.fillText("alerta "+cfg.threshold+(cfg.unit||""),ml+4,y-2);
+    ctx.fillStyle="rgba(241,165,58,.9)"; ctx.textAlign="left"; ctx.textBaseline="bottom"; ctx.fillText("alert "+cfg.threshold+(cfg.unit||""),ml+4,y-2);
   }
   for(const ev of events){
     const x=xpos(ev.t); if(x<ml||x>w-mr) continue;
@@ -2178,7 +2178,7 @@ function drawHistChart(inst,hoverIdx){
     any=true; cur.push({x:xpos(xs[k]),y:ypos(v),k});
   }
   if(cur.length) segs.push(cur);
-  if(!any){ ctx.fillStyle="#65798d"; ctx.textAlign="center"; ctx.textBaseline="middle"; ctx.fillText(cfg.empty||"sem dados no período",ml+pw/2,mt+ph/2); }
+  if(!any){ ctx.fillStyle="#65798d"; ctx.textAlign="center"; ctx.textBaseline="middle"; ctx.fillText(cfg.empty||"no data in range",ml+pw/2,mt+ph/2); }
   for(const seg of segs){
     if(seg.length>1){
       const grad=ctx.createLinearGradient(0,mt,0,mt+ph); grad.addColorStop(0,hexToRgba(cfg.color,0.28)); grad.addColorStop(1,hexToRgba(cfg.color,0.02));
@@ -2208,7 +2208,7 @@ function histChartMove(inst,e){
   let html="<b>"+histEsc(inst.cfg.title)+"</b><br>"+new Date(t*1000).toLocaleString()+"<br>"+inst.cfg.fmt(v);
   if(inst.cfg.extra){ const ex=inst.cfg.extra(i,s); if(ex) html+="<br>"+histEsc(ex); }
   const near=inst.events.filter(ev=>Math.abs(ev.t-t)<=900);
-  if(near.length){ html+='<br><span style="color:#8ba0b6">Evento: '+histEsc(near[0].title)+"</span>"; }
+  if(near.length){ html+='<br><span style="color:#8ba0b6">Event: '+histEsc(near[0].title)+"</span>"; }
   showHistTip(html,e.clientX,e.clientY);
 }
 byId("btnHistApply").onclick=()=>{ if(histData) renderHistory(); };
@@ -2217,7 +2217,7 @@ byId("btnHistReload").onclick=()=>loadHistory(true);
 for(const id of ["histFrom","histTo"]) byId(id).addEventListener("keydown",e=>{ if(e.key==="Enter"){ e.preventDefault(); if(histData) renderHistory(); }});
 window.addEventListener("resize",()=>{ if(histData && byId("tab-history").classList.contains("active")) histInstances.forEach(inst=>drawHistChart(inst,null)); });
 
-// ---------- Abas ----------
+// ---------- Tabs ----------
 function switchTab(name){
   if(!["dashboard","processes","shell","files","history"].includes(name)) name="dashboard";
   document.querySelectorAll(".tabpanel").forEach(p=>p.classList.toggle("active", p.id==="tab-"+name));
@@ -2241,7 +2241,7 @@ async function refresh(){
     if(!r.ok) throw new Error("HTTP "+r.status);
     render(await r.json());
   }catch(e){
-    byId("hostline").textContent = "sem resposta do servidor: "+e;
+    byId("hostline").textContent = "no response from server: "+e;
   }finally{ loading=false; }
 }
 async function tick(){
@@ -2251,7 +2251,7 @@ async function tick(){
 byId("btnRefresh").onclick=()=>refresh();
 byId("btnPause").onclick=()=>{
   paused=!paused;
-  byId("btnPause").textContent = paused ? "Retomar" : "Pausar";
+  byId("btnPause").textContent = paused ? "Resume" : "Pause";
   byId("livedot").className = "live"+(paused?" paused":"");
 };
 let systemBusy=false;
@@ -2259,30 +2259,30 @@ async function systemAction(action){
   if(systemBusy) return;
   const isReboot=(action==="reboot");
   const msg = isReboot
-    ? "Reiniciar o Cybook agora?\n\nO AdGuard sera encerrado com seguranca, os dados serao gravados no SD e o servidor reiniciara (DNS/portal ficam fora por ~40 s)."
-    : "Desligar o Cybook agora?\n\nO AdGuard sera encerrado com seguranca, os dados serao gravados no SD e a energia sera cortada. Para ligar de novo, use o botao de energia.";
+    ? "Reboot the Cybook now?\n\nAdGuard will be stopped safely, data will be flushed to the SD card and the server will reboot (DNS/portal will be down for ~40 s)."
+    : "Shut down the Cybook now?\n\nAdGuard will be stopped safely, data will be flushed to the SD card and power will be cut. To turn it on again, use the power button.";
   if(!confirm(msg)) return;
   systemBusy=true; paused=true;
-  byId("btnPause").textContent="Retomar";
+  byId("btnPause").textContent="Resume";
   byId("livedot").className="live paused";
   byId("btnReboot").disabled=true; byId("btnShutdown").disabled=true; byId("btnRefresh").disabled=true;
-  byId("hostline").textContent = isReboot ? "Reiniciando... aguarde e recarregue a pagina" : "Desligando com seguranca...";
+  byId("hostline").textContent = isReboot ? "Rebooting... wait and reload the page" : "Shutting down safely...";
   try{
     const r=await fetch("/api/system/action",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:action,confirm:true})});
     const j=await r.json().catch(()=>({}));
     if(!r.ok || !j.ok) throw new Error(j.error||("HTTP "+r.status));
     if(isReboot){
-      toast("Reiniciando... aguarde ~40 s", true);
+      toast("Rebooting... wait ~40 s", true);
       setTimeout(()=>{ location.reload(); }, 40000);
     }else{
-      toast("Desligando... pode fechar a pagina.", true);
+      toast("Shutting down... you can close this page.", true);
     }
   }catch(e){
     systemBusy=false; paused=false;
-    byId("btnPause").textContent="Pausar"; byId("livedot").className="live";
+    byId("btnPause").textContent="Pause"; byId("livedot").className="live";
     byId("btnReboot").disabled=false; byId("btnShutdown").disabled=false; byId("btnRefresh").disabled=false;
-    byId("hostline").textContent="falha ao solicitar acao: "+e.message;
-    toast("Falha: "+e.message, false);
+    byId("hostline").textContent="failed to request action: "+e.message;
+    toast("Error: "+e.message, false);
   }
 }
 byId("btnReboot").onclick=()=>systemAction("reboot");
@@ -2290,9 +2290,9 @@ byId("btnShutdown").onclick=()=>systemAction("poweroff");
 let svcBusy=false;
 async function svcAction(service, action, name){
   if(svcBusy) return;
-  const labels={start:"Iniciar", stop:"Parar", restart:"Reiniciar"};
+  const labels={start:"Start", stop:"Stop", restart:"Restart"};
   let extra="";
-  if(service==="adguard" && action==="stop") extra="\n\nIsso tambem para o DNS (porta 53) e o AdGuard Home inteiro.";
+  if(service==="adguard" && action==="stop") extra="\n\nThis also stops DNS (port 53) and the whole AdGuard Home service.";
   if(!confirm((labels[action]||action)+" "+name+"?"+extra)) return;
   svcBusy=true;
   try{
@@ -2301,29 +2301,29 @@ async function svcAction(service, action, name){
     if(!r.ok || !j.ok) throw new Error(j.error||("HTTP "+r.status));
     toast(j.message||(name+": "+action+" ok"), true);
     if(service==="portal" && action==="restart"){
-      byId("hostline").textContent="Reiniciando o portal... aguarde e recarregue a pagina";
+      byId("hostline").textContent="Restarting the portal... wait and reload the page";
       setTimeout(()=>{ location.reload(); }, 4000);
     } else {
       await refresh();
     }
-  }catch(e){ toast("Falha: "+e.message, false); }
+  }catch(e){ toast("Error: "+e.message, false); }
   finally{ svcBusy=false; }
 }
 function fmtSpeed(v){ return (v==null) ? "—" : Number(v).toFixed(1); }
 function renderSpeed(st){
   const el=byId("speedout"), meta=byId("speedmeta"), b=byId("btnSpeed");
   if(!el || !b) return;
-  if(st && st.running){ el.textContent="testando..."; meta.textContent="download/upload em andamento"; b.disabled=true; return; }
+  if(st && st.running){ el.textContent="testing..."; meta.textContent="download/upload in progress"; b.disabled=true; return; }
   const r=st && st.result;
   if(!r){ el.textContent="—"; meta.textContent=""; b.disabled=false; return; }
   if(r.error || (r.down_mbps==null && r.up_mbps==null)){
-    el.textContent="falhou";
+    el.textContent="failed";
     meta.textContent=r.error || (r.warnings||[]).join(", ") || "";
     b.disabled=false; return;
   }
   el.textContent="↓ "+fmtSpeed(r.down_mbps)+" Mbps · ↑ "+fmtSpeed(r.up_mbps)+" Mbps";
   const parts=[];
-  if(r.latency_ms!=null) parts.push("latência "+Math.round(r.latency_ms)+" ms");
+  if(r.latency_ms!=null) parts.push("latency "+Math.round(r.latency_ms)+" ms");
   if(r.down_mbs!=null) parts.push("↓ "+Number(r.down_mbs).toFixed(1)+" MB/s");
   if(r.warnings && r.warnings.length) parts.push(r.warnings.join(", "));
   if(r.time) parts.push(new Date(r.time*1000).toLocaleTimeString());
@@ -2332,15 +2332,15 @@ function renderSpeed(st){
 }
 async function runSpeedtest(){
   const b=byId("btnSpeed"); if(b.disabled) return;
-  b.disabled=true; byId("speedout").textContent="testando..."; byId("speedmeta").textContent="download/upload em andamento";
+  b.disabled=true; byId("speedout").textContent="testing..."; byId("speedmeta").textContent="download/upload in progress";
   try{
     const r=await fetch("/api/speedtest",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
     const j=await r.json().catch(()=>({}));
     if(!r.ok || !j.ok) throw new Error(j.error||("HTTP "+r.status));
     renderSpeed({running:false,result:j.result});
     if(j.result && j.result.ok) toast("Internet: ↓ "+fmtSpeed(j.result.down_mbps)+" Mbps · ↑ "+fmtSpeed(j.result.up_mbps)+" Mbps", true);
-    else toast("Teste falhou: "+((j.result&&j.result.error)||"sem resposta"), false);
-  }catch(e){ b.disabled=false; byId("speedout").textContent="falhou"; byId("speedmeta").textContent=e.message; toast("Falha no teste: "+e.message,false); }
+    else toast("Test failed: "+((j.result&&j.result.error)||"no response"), false);
+  }catch(e){ b.disabled=false; byId("speedout").textContent="failed"; byId("speedmeta").textContent=e.message; toast("Test failed: "+e.message,false); }
 }
 byId("btnSpeed").onclick=runSpeedtest;
 byId("filter").addEventListener("input",()=>{ if(lastData) updateProcesses(lastData); });
@@ -2376,7 +2376,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _read_json(self, limit=65536):
         n = int(self.headers.get("Content-Length", "0"))
         if n < 0 or n > limit:
-            raise ValueError("body invalido")
+            raise ValueError("invalid body")
         raw = self.rfile.read(n) if n else b"{}"
         return json.loads(raw.decode() or "{}")
 
@@ -2384,7 +2384,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             rp = _safe_path(reqpath)
             if not os.path.isfile(rp):
-                self._json(404, {"error": "arquivo nao encontrado"}); return
+                self._json(404, {"error": "file not found"}); return
             st = os.stat(rp)
             name = os.path.basename(rp)
             self.send_response(200)
@@ -2453,7 +2453,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with _sessions_lock:
                 sess = _sessions.get(sid)
             if not sess:
-                self._json(404, {"error": "sessao nao encontrada", "alive": False}); return
+                self._json(404, {"error": "session not found", "alive": False}); return
             data, new_off = sess.read_since(off)
             self._json(200, {"ok": True, "data": data.decode("utf-8", "replace"),
                              "offset": new_off, "alive": sess.alive})
@@ -2475,27 +2475,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 service = str(data.get("service", ""))
                 action = str(data.get("action", ""))
                 if service not in SERVICE_ACTIONS or action not in SERVICE_ACTIONS[service]:
-                    self._json(400, {"ok": False, "error": "servico ou acao invalida"}); return
+                    self._json(400, {"ok": False, "error": "invalid service or action"}); return
                 if not data.get("confirm"):
-                    self._json(400, {"ok": False, "error": "confirmacao obrigatoria"}); return
+                    self._json(400, {"ok": False, "error": "confirmation required"}); return
                 try:
                     msg = _svc_action(service, action)
                     self._json(200, {"ok": True, "service": service, "action": action, "message": msg})
                 except ValueError as e:
                     self._json(400, {"ok": False, "error": str(e)})
                 except RuntimeError as e:
-                    code = 409 if "andamento" in str(e) else 500
+                    code = 409 if "in progress" in str(e) else 500
                     self._json(code, {"ok": False, "error": str(e)})
             elif u.path == "/api/kill":
                 data = self._read_json()
                 pid = int(data.get("pid"))
                 sig = int(data.get("signal", 15))
                 if sig not in (15, 9):
-                    self._json(400, {"ok": False, "error": "sinal permitido: 15 ou 9"}); return
+                    self._json(400, {"ok": False, "error": "allowed signal: 15 or 9"}); return
                 if pid <= 1 or pid == os.getpid():
-                    self._json(403, {"ok": False, "error": "PID protegido"}); return
+                    self._json(403, {"ok": False, "error": "protected PID"}); return
                 if not os.path.exists("/proc/%d" % pid):
-                    self._json(404, {"ok": False, "error": "processo nao encontrado"}); return
+                    self._json(404, {"ok": False, "error": "process not found"}); return
                 os.kill(pid, sig)
                 self._json(200, {"ok": True, "pid": pid, "signal": sig})
             elif u.path == "/api/shell/open":
@@ -2520,7 +2520,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 with _sessions_lock:
                     sess = _sessions.get(sid)
                 if not sess:
-                    self._json(404, {"ok": False, "error": "sessao nao encontrada"}); return
+                    self._json(404, {"ok": False, "error": "session not found"}); return
                 ok = sess.write(data.get("data", ""))
                 self._json(200 if ok else 400, {"ok": ok})
             elif u.path == "/api/shell/close":
@@ -2536,7 +2536,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 parent = _safe_path(data.get("path", "/"))
                 name = data.get("name", "")
                 if not name or "/" in name or name in (".", ".."):
-                    raise ValueError("nome invalido")
+                    raise ValueError("invalid name")
                 target = os.path.join(parent, name)
                 os.mkdir(target)
                 self._json(200, {"ok": True, "path": target})
@@ -2546,7 +2546,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     raise ValueError("confirmacao obrigatoria")
                 rp = _safe_path(data.get("path", ""))
                 if rp == "/" or os.path.dirname(rp) == "/":
-                    self._json(403, {"ok": False, "error": "caminho protegido"}); return
+                    self._json(403, {"ok": False, "error": "protected path"}); return
                 if os.path.isdir(rp) and not os.path.islink(rp):
                     shutil.rmtree(rp)
                 else:
@@ -2558,25 +2558,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if action == "shutdown":
                     action = "poweroff"
                 if action not in ("reboot", "poweroff"):
-                    self._json(400, {"ok": False, "error": "acao invalida (reboot|poweroff)"}); return
+                    self._json(400, {"ok": False, "error": "invalid action (reboot|poweroff)"}); return
                 if not data.get("confirm"):
-                    self._json(400, {"ok": False, "error": "confirmacao obrigatoria"}); return
+                    self._json(400, {"ok": False, "error": "confirmation required"}); return
                 with _power_lock:
                     if _power_state["busy"]:
-                        self._json(409, {"ok": False, "error": "ja existe uma acao em andamento"}); return
+                        self._json(409, {"ok": False, "error": "an action is already in progress"}); return
                     _power_state["busy"] = True
-                self._json(200, {"ok": True, "action": action, "message": "acao agendada"})
+                self._json(200, {"ok": True, "action": action, "message": "action scheduled"})
                 threading.Thread(target=_run_system_action, args=(action,), daemon=True).start()
             elif u.path == "/api/files/upload":
                 parent = _safe_path(qs.get("path", ["/"])[0])
                 name = qs.get("name", [""])[0]
                 if not name or "/" in name or "\x00" in name or name in (".", ".."):
-                    raise ValueError("nome invalido")
+                    raise ValueError("invalid name")
                 if not os.path.isdir(parent):
-                    raise FileNotFoundError("diretorio nao encontrado")
+                    raise FileNotFoundError("directory not found")
                 cl = int(self.headers.get("Content-Length", "0"))
                 if cl < 0:
-                    raise ValueError("tamanho invalido")
+                    raise ValueError("invalid size")
                 target = os.path.join(parent, name)
                 tmp = os.path.join(parent, ".upload-" + os.urandom(4).hex() + ".part")
                 written = 0
@@ -2610,7 +2610,7 @@ class Server(http.server.ThreadingHTTPServer):
 
 def main():
     srv = Server(("0.0.0.0", PORT), Handler)
-    print("Portal de saude em http://0.0.0.0:%d" % PORT, flush=True)
+    print("Health dashboard at http://0.0.0.0:%d" % PORT, flush=True)
     srv.serve_forever()
 
 

@@ -1,8 +1,8 @@
 # ============================================================
-# Segredos, credenciais e dados pessoais (NUNCA versionar)
+# Secrets, credentials and personal data (NEVER commit)
 # ============================================================
 
-# Chaves SSH e arquivos de segredo
+# SSH keys and secret files
 /cybook_key
 /cybook_key.pub
 *.key
@@ -16,13 +16,13 @@
 /secrets/
 /private/
 
-# Notas pessoais, logs e dumps de memoria
+# Personal notes, logs and memory dumps
 /NOTES.md
 *.log
 *.err
 /ramoops*
 
-# Configuracoes com credenciais ou dados da minha rede
+# Configs with credentials or my network data
 /ddns/
 /webdav/
 /wireguard/
@@ -31,7 +31,7 @@
 /sdroot/*
 !/sdroot/init
 
-# Rootfs, initramfs e fontes/builds grandes (nao cabem no repo)
+# Rootfs, initramfs and large sources/builds (do not fit in the repo)
 /initramfs/
 /linux/
 /firmware/
@@ -46,7 +46,7 @@
 /sdroot.tar.gz
 /axp209.pdf
 
-# Capturas de tela, QR codes e wallpapers (podem conter IP/SSID/hostname)
+# Screenshots, QR codes and wallpapers (may contain IP/SSID/hostname)
 *.png
 !docs/img/*.png
 *.jpg
@@ -55,7 +55,7 @@
 /gui/stage/
 
 # ============================================================
-# Build, binarios e temporarios
+# Builds, binaries and temporary files
 # ============================================================
 __pycache__/
 *.py[cod]

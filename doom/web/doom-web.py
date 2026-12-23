@@ -30,7 +30,7 @@ canvas{image-rendering:pixelated;width:min(100vw,960px);height:auto;background:#
 #hud{color:#888;font-size:12px;margin-top:6px;text-align:center;padding:0 8px}
 </style></head>
 <body><div id="wrap"><canvas id="c" width="320" height="200" tabindex="0"></canvas>
-<div id="hud">Setas: andar/girar · A/D: strafe · Ctrl: atirar · Espaço: usar/abrir · Shift: correr · 1-7: armas · Tab: mapa · Esc/Enter: menu — clique na tela se o teclado não responder</div></div>
+<div id="hud">Arrows: move/turn · A/D: strafe · Ctrl: fire · Space: use/open · Shift: run · 1-7: weapons · Tab: map · Esc/Enter: menu — click the screen if the keyboard does not respond</div></div>
 <script>
 const W=320,H=200;
 const c=document.getElementById('c'), ctx=c.getContext('2d');
@@ -48,7 +48,7 @@ function sendKey(code,down){
 window.addEventListener('keydown',e=>{ if(e.code in KEY){ e.preventDefault(); if(!e.repeat) sendKey(e.code,1);} });
 window.addEventListener('keyup',e=>{ if(e.code in KEY){ e.preventDefault(); sendKey(e.code,0);} });
 window.addEventListener('blur',()=>{ for(const k of Object.keys(KEY)) sendKey(k,0); });
-const baseHud='Setas: andar/girar · A/D: strafe · Ctrl: atirar · Espaço: usar · Shift: correr · 1-7: armas · Tab: mapa · Esc: menu';
+const baseHud='Arrows: move/turn · A/D: strafe · Ctrl: fire · Space: use · Shift: run · 1-7: weapons · Tab: map · Esc: menu';
 let frames=0, last=performance.now(), fps=0, errs=0;
 async function loop(){
   try{

@@ -1,179 +1,179 @@
-# Cybook Muse / Saraiva Lev — servidor Linux no microSD
+# Cybook Muse / Saraiva Lev — Linux server on a microSD card
 
-Transforma o e-reader **Bookeen Cybook Muse (Saraiva Lev, CYBOY4S-SA)** em um servidor Linux persistente que roda do **microSD**, **sem gravar nem apagar a NAND original**. O aparelho continua sendo um e-reader normal quando o cartão é removido.
+Turns the **Bookeen Cybook Muse (Saraiva Lev, CYBOY4S-SA)** e-reader into a persistent Linux server running from a **microSD card**, **without writing to or erasing the original NAND**. Remove the card and the device is a normal e-reader again.
 
-![Painel do portal de saúde](docs/img/portal-painel.png)
+![Health Dashboard portal](docs/img/portal-painel.png)
 
-O sistema é um **Alpine Linux armv7** com **kernel 6.12.4** próprio, inicializado por um **U-Boot** gravado no cartão. O BROM do Allwinner A13 dá preferência ao microSD antes da NAND, então o Linux sobe sem botão, sem FEL e sem modificar o firmware original.
+The system is **Alpine Linux armv7** with its own **Linux 6.12.4 kernel**, booted by a **U-Boot** written to the card. The Allwinner A13 BROM prefers the microSD over NAND, so Linux boots with no button press, no FEL, and no changes to the original firmware.
 
 ---
 
 ## 1. Hardware
 
-| Item | Especificação |
+| Item | Specification |
 |---|---|
-| Modelo | Bookeen Cybook Muse (variante Saraiva Lev, `CYBOY4S-SA`) |
-| SoC | Allwinner A13 (`sun5i`), 1 núcleo ARMv7 Cortex-A8 |
-| Memória | 256 MB de RAM (~207 MB utilizáveis) |
-| Armazenamento | microSD no `mmc0` (referência: cartão de 16 GB) |
-| Wi-Fi | RTL8188EU, 2,4 GHz, USB interno (`wlan0`) |
-| Energia | PMIC AXP209 em I²C-0 (bateria, carga e desligamento) |
-| USB | micro USB **client-only**: carga, modo FEL e console serial (`ttyGS0`) |
-| Limitações | sem RTC (relógio via SNTP), sem áudio, sem VBUS 5 V para USB host |
-| NAND | preservada; o Linux roda 100% do microSD |
+| Model | Bookeen Cybook Muse (Saraiva Lev variant, `CYBOY4S-SA`) |
+| SoC | Allwinner A13 (`sun5i`), 1× ARMv7 Cortex-A8 core |
+| Memory | 256 MB RAM (~207 MB usable) |
+| Storage | microSD on `mmc0` (reference: 16 GB card) |
+| Wi-Fi | RTL8188EU, 2.4 GHz, internal USB (`wlan0`) |
+| Power | AXP209 PMIC on I²C-0 (battery, charging and power-off) |
+| USB | micro USB **client-only**: charging, FEL mode and serial console (`ttyGS0`) |
+| Limitations | no RTC (clock via SNTP), no audio, no 5 V VBUS for USB host |
+| NAND | untouched; Linux runs entirely from the microSD |
 
-![Arquitetura do sistema](docs/img/arquitetura.svg)
+![System architecture](docs/img/arquitetura.svg)
 
-> **Importante:** esta placa não fornece 5 V no conector OTG. Pendrives e hubs alimentados não funcionam sem fonte externa, e o adaptador OTG não é necessário para o funcionamento deste projeto.
+> **Important:** this board does not provide 5 V on the OTG connector. Pendrives and powered hubs will not work without an external power source, and an OTG adapter is not needed for this project.
 
 ---
 
-## 2. Para que serve
+## 2. What it is for
 
-Com o cartão inserido, o aparelho vira um pequeno servidor de casa/rede pessoal:
+With the card inserted, the device becomes a small home/personal server:
 
-| Serviço | Porta | Observações |
+| Service | Port | Notes |
 |---|---|---|
-| **Portal de Saúde** | `8082` | Painel, Processos, Shell virtual, Arquivos e Histórico com gráficos |
-| **AdGuard Home** | `53` (DNS) e `3000` (UI) | Bloqueio de anúncios; leva ~25–40 s para o DNS voltar após iniciar |
+| **Health Dashboard** | `8082` | Dashboard, Processes, virtual Shell, Files and History with charts |
+| **AdGuard Home** | `53` (DNS) and `3000` (UI) | Ad blocking; DNS takes ~25–40 s to come back after starting |
 | **SSH + SFTP** | `22` | `dropbear` + `openssh-sftp-server` |
-| **WebDAV** | `8083` | `lighttpd` com autenticação digest, pasta `/srv/share` |
-| **Tailscale** | — | Acesso remoto via tailnet em `--tun=userspace-networking` + `tailscale serve` |
-| **Monitoramento** | — | `health-monitor.py` (saúde a cada 30 s, recursos a cada 15 min) e `sntp-sync.py` |
-| **Desktop XFCE via VNC** | `5900` | Sob demanda, iniciado pelo portal; não sobe no boot |
-| **Doom Web** | `8080` | `doomgeneric-web` + Freedoom no navegador; sob demanda |
+| **WebDAV** | `8083` | `lighttpd` with digest auth, folder `/srv/share` |
+| **Tailscale** | — | Remote access over a tailnet in `--tun=userspace-networking` + `tailscale serve` |
+| **Monitoring** | — | `health-monitor.py` (health every 30 s, resources every 15 min) and `sntp-sync.py` |
+| **XFCE desktop via VNC** | `5900` | On demand, started from the portal; not started at boot |
+| **Doom Web** | `8080` | `doomgeneric-web` + Freedoom in the browser; on demand |
 
-O portal permite **Iniciar / Parar / Reiniciar** AdGuard, DNS, portal, WebDAV, SSH, Tailscale, Doom e VNC, além de **Reiniciar** e **Desligar** com segurança (o `system-action.sh` encerra o AdGuard com `SIGTERM` e faz `sync` antes).
+The portal lets you **Start / Stop / Restart** AdGuard, DNS, portal, WebDAV, SSH, Tailscale, Doom and VNC, and safely **Reboot** or **Shut down** the device (`system-action.sh` stops AdGuard with `SIGTERM` and runs `sync` first).
 
-![Aba Histórico do portal](docs/img/portal-historico.png)
+![History tab of the portal](docs/img/portal-historico.png)
 
-### O que existe no repositório
+### What is in this repository
 
 ```
-battery/               battery.py (AXP209) e battery-web.py (portal completo)
-health-monitor.py      monitor de saúde e snapshots de recursos com rotação
-sntp-sync.py           sincronização de relógio via SNTP
-system-action.sh       reboot / poweroff seguro pelo AXP209
-sdroot/init            /init do rootfs no microSD (versão genérica)
-gui/                   scripts e configs do desktop XFCE sob demanda
-doom/                  scripts e backend web do Doom
-usbhost/               fontes DTS usadas no bring-up do USB
-fel-boot-linux.sh      boot alternativo via FEL (opcional, para desenvolvimento)
-usbexec.py             executa comandos pelo console serial USB
-motd                   banner de login (com placeholders)
-docs/img/              imagens deste README
+battery/               battery.py (AXP209) and battery-web.py (full portal)
+health-monitor.py      persistent health monitor and resource snapshots with rotation
+sntp-sync.py           SNTP clock synchronization (no RTC)
+system-action.sh       safe reboot / poweroff through the AXP209
+sdroot/init            microSD rootfs /init (generic template)
+gui/                   on-demand XFCE desktop scripts and configs
+doom/                  Doom scripts and web backend
+usbhost/               DTS sources used during USB bring-up
+fel-boot-linux.sh      alternative FEL boot (optional, for development)
+usbexec.py             run commands through the USB serial console
+motd                   login banner (with placeholders)
+docs/img/              images used in this README
 ```
 
 ---
 
-## 3. Como o aparelho inicia
+## 3. How the device boots
 
-![Sequência de boot](docs/img/boot.svg)
+![Boot sequence](docs/img/boot.svg)
 
-1. Ao ligar, o **BROM do A13** procura um cartão SD no `mmc0` antes de tentar a NAND.
-2. O **U-Boot** gravado no offset de 8 KiB carrega `/boot/zImage` e `/boot/sun5i-a13-cybook-muse.dtb` da partição ext4 e executa o kernel com `root=/dev/mmcblk0p1 rootwait rw init=/init`.
-3. O **Linux 6.12.4** monta o rootfs e executa `/init`.
-4. O `/init` sobe o Wi-Fi, configura IP fixo, sincroniza o relógio por SNTP, ativa o swap e inicia os serviços em background.
-5. O console serial USB (`/dev/ttyGS0`) só é aberto no final; sem host USB conectado o `/init` não escreve no console, evitando travar o boot na bateria.
+1. On power-up, the **A13 BROM** looks for an SD card on `mmc0` before trying NAND.
+2. **U-Boot**, written at the 8 KiB raw offset, loads `/boot/zImage` and `/boot/sun5i-a13-cybook-muse.dtb` from the ext4 partition and runs the kernel with `root=/dev/mmcblk0p1 rootwait rw init=/init`.
+3. **Linux 6.12.4** mounts the rootfs and runs `/init`.
+4. `/init` brings up Wi-Fi, sets the static IP, synchronizes the clock over SNTP, enables swap and starts the services in the background.
+5. The USB serial console (`/dev/ttyGS0`) is only opened at the end; with no USB host connected, `/init` does not write to it, avoiding blocking battery-only boots.
 
-Para voltar ao firmware original, basta desligar, remover o microSD e ligar novamente. **Nada é escrito na NAND.**
+To return to the original firmware, power off, remove the microSD card and power on again. **Nothing is written to NAND.**
 
 ---
 
-## 4. O que ficou fora do git — e é necessário no cartão
+## 4. What is left out of git — and needed on the card
 
-O `.gitignore` exclui credenciais, dados pessoais, build trees e binários. Para o sistema funcionar, estes itens precisam existir **no cartão** (ou ser gerados por você). Os opcionais estão marcados como tal.
+`.gitignore` excludes credentials, personal data, build trees and binaries. For the system to work, these items must exist **on the card** (or be generated by you). Optional items are marked as such.
 
-| Item ignorado | Para que serve | Como obter / criar |
+| Ignored item | Purpose | How to get / create it |
 |---|---|---|
-| `linux/`, `bookeen-kernel/`, `bookeen-uboot/`, `sunxi-tools/`, `u-boot/`, `*.bin`, `*.dtb`, `usbhost/dtb.*` | Fontes, toolchains e artefatos de build | Compile ou obtenha `u-boot-sdboot.bin`, `zImage` e o DTB (seção 5.1) |
-| `initramfs/`, `sdroot/*` (exceto `sdroot/init`) | Rootfs Alpine armv7 completo, com os pacotes `apk` | Extraia o Alpine minirootfs e instale os pacotes (seções 5.3 e 5.4) |
-| `cybook_key`, `cybook_key.pub`, `*.key`, `*.pem`, `/root/.ssh/authorized_keys`, `/etc/dropbear/*host_key`, `/etc/shadow` | Acesso SSH e autenticação | Gere suas próprias chaves e senhas (seção 5.5.2) |
-| `/etc/wpa_supplicant.conf` | Conexão Wi-Fi (SSID e senha) | Gere com `wpa_passphrase` (seção 5.5.1) |
-| `webdav/`, `/etc/lighttpd/webdav.conf`, `/etc/lighttpd/webdav.htdigest`, `/root/webdav-password.txt` | Configuração e senha do WebDAV | Use o modelo da seção 5.5.3 |
-| `adguard/*` (exceto `adguard/import_filters.py`), `/opt/AdGuardHome/*` | Binário, `AdGuardHome.yaml`, `data/` e listas de filtros | Baixe o AdGuard Home v1.0.2 armv7 e configure (seção 5.5.5) |
-| `/var/lib/tailscale/tailscaled.state` | Login e configuração do `tailscale serve` | Faça login após o primeiro boot (seção 5.6.1) |
-| `/root/.vnc/passwd`, `gui/xfce/wallpaper.png`, `*.png`/`*.jpg` | Senha do VNC e papel de parede | Gere a senha e, se quiser, copie um wallpaper (seção 5.5.6) |
-| `/root/doom/freedoom1.wad`, `/root/doom/doomgeneric*` | Jogo e binários compilados | Baixe o Freedoom e compile com `doom/web/` (seção 5.5.7) |
-| `/swapfile` | Swap de 512 MB para o AdGuard/listas grandes | Crie no cartão (seção 5.5.4) |
-| `wireguard/`, `ddns/` | Backups de uma configuração antiga de WireGuard/DDNS | **Não são necessários**: o sistema atual usa Tailscale |
-| `firmware/`, `nand/`, `fcc/`, `ramoops*`, `sdroot.tar.gz`, `axp209.pdf` | Dumps do aparelho, fotos e backups pessoais | Não são necessários para o boot pelo SD |
-| `NOTES.md`, `*.log`, `*.err`, `*.bak`, `*.pre-*` | Notas pessoais, logs e backups | Não são necessários |
-| `gui/stage/` | Cópia de staging dos scripts do GUI | Não é necessário |
+| `linux/`, `bookeen-kernel/`, `bookeen-uboot/`, `sunxi-tools/`, `u-boot/`, `*.bin`, `*.dtb`, `usbhost/dtb.*` | Sources, toolchains and build artifacts | Build or obtain `u-boot-sdboot.bin`, `zImage` and the DTB (section 5.1) |
+| `initramfs/`, `sdroot/*` (except `sdroot/init`) | Full Alpine armv7 rootfs with `apk` packages | Extract the Alpine minirootfs and install packages (sections 5.3 and 5.4) |
+| `cybook_key`, `cybook_key.pub`, `*.key`, `*.pem`, `/root/.ssh/authorized_keys`, `/etc/dropbear/*host_key`, `/etc/shadow` | SSH access and authentication | Generate your own keys and passwords (section 5.5.2) |
+| `/etc/wpa_supplicant.conf` | Wi-Fi connection (SSID and password) | Generate it with `wpa_passphrase` (section 5.5.1) |
+| `webdav/`, `/etc/lighttpd/webdav.conf`, `/etc/lighttpd/webdav.htdigest`, `/root/webdav-password.txt` | WebDAV configuration and password | Use the template in section 5.5.3 |
+| `adguard/*` (except `adguard/import_filters.py`), `/opt/AdGuardHome/*` | Binary, `AdGuardHome.yaml`, `data/` and filter lists | Download AdGuard Home v1.0.2 armv7 and configure it (section 5.5.5) |
+| `/var/lib/tailscale/tailscaled.state` | `tailscale serve` config and login | Log in after first boot (section 5.6.1) |
+| `/root/.vnc/passwd`, `gui/xfce/wallpaper.png`, `*.png`/`*.jpg` | VNC password and wallpaper | Create the password and optionally copy a wallpaper (section 5.5.6) |
+| `/root/doom/freedoom1.wad`, `/root/doom/doomgeneric*` | Game data and compiled binaries | Download Freedoom and build with `doom/web/` (section 5.5.7) |
+| `/swapfile` | 512 MB swap for AdGuard/large filter lists | Create it on the card (section 5.5.4) |
+| `wireguard/`, `ddns/` | Backups of an old WireGuard/DDNS setup | **Not needed**: the current system uses Tailscale |
+| `firmware/`, `nand/`, `fcc/`, `ramoops*`, `sdroot.tar.gz`, `axp209.pdf` | Device dumps, photos and personal backups | Not needed for SD boot |
+| `NOTES.md`, `*.log`, `*.err`, `*.bak`, `*.pre-*` | Personal notes, logs and backups | Not needed |
+| `gui/stage/` | Staging copy of GUI scripts | Not needed |
 
-As imagens em `docs/img/` são a única exceção de imagens no `.gitignore`; capturas de tela pessoais continuam ignoradas.
+The images in `docs/img/` are the only image exception in `.gitignore`; personal screenshots remain ignored.
 
 ---
 
-## 5. Passo a passo: gravar o microSD e subir o sistema
+## 5. Step by step: flash the microSD card and boot the system
 
-> Os comandos abaixo usam Linux como referência (mais simples por causa do `ext4` e do `chroot` ARM). No macOS, use `diskutil` para identificar/desmontar o cartão e um container Linux ARM (`docker run --platform linux/arm/v7 ...`) para o `chroot`. **Confira o dispositivo do cartão antes de qualquer `dd` — tudo nele será apagado.**
+> The commands below use Linux as the reference (easier because of `ext4` and the ARM `chroot`). On macOS, use `diskutil` to identify/unmount the card and an ARM Linux container (`docker run --platform linux/arm/v7 ...`) for the `chroot`. **Double-check the card device before any `dd` — everything on it will be erased.**
 
-### 5.1 Artefatos de boot
+### 5.1 Boot artifacts
 
-Você precisa de três arquivos (todos fora do git por serem binários de build):
+You need three files (all outside git because they are build binaries):
 
-1. **`u-boot-sdboot.bin`** — U-Boot v2025.01 com os patches de USB/gadget e PHY desta placa, usando a DTS baseada na `sun5i-a13-olinuxino-micro` (`&mmc0` sem `cd-gpios` e com `vmmc-supply = <&reg_vcc3v3>`). O `CONFIG_BOOTCOMMAND` do build de referência é:
+1. **`u-boot-sdboot.bin`** — U-Boot v2025.01 with the USB/gadget and PHY patches for this board, based on the `sun5i-a13-olinuxino-micro` DTS (`&mmc0` without `cd-gpios` and with `vmmc-supply = <&reg_vcc3v3>`). The reference build's `CONFIG_BOOTCOMMAND` is:
 
    ```text
    setenv bootargs console=ttyGS0,115200 root=/dev/mmcblk0p1 rootwait rw rootfstype=ext4 loglevel=7 init=/init; load mmc 0:1 0x44000000 boot/zImage; load mmc 0:1 0x45000000 boot/sun5i-a13-cybook-muse.dtb; bootz 0x44000000 - 0x45000000 || reset
    ```
 
-2. **`zImage`** — Linux 6.12.4 mainline para `sun5i`, compilado com `armv7-linux-gnueabihf-`, sem módulos, com `MMC_SUNXI`, `EXT4`, `VFAT/FAT`, `USB_STORAGE`, `sunxi-wdt`, `pstore/ramoops`, `IPV6`, `TUN` e o driver `rtl8xxxu` com o firmware `rtlwifi/rtl8188eufw.bin` embutido via `CONFIG_EXTRA_FIRMWARE` (evita corrida do firmware no boot).
+2. **`zImage`** — mainline Linux 6.12.4 for `sun5i`, built with `armv7-linux-gnueabihf-`, no modules, with `MMC_SUNXI`, `EXT4`, `VFAT/FAT`, `USB_STORAGE`, `sunxi-wdt`, `pstore/ramoops`, `IPV6`, `TUN` and the `rtl8xxxu` driver with the `rtlwifi/rtl8188eufw.bin` firmware built in via `CONFIG_EXTRA_FIRMWARE` (avoids a firmware race at boot).
 
-3. **`sun5i-a13-cybook-muse.dtb`** — compilado a partir da DTS em `usbhost/sun5i-a13-cybook-muse.dts.peripheral` (ou da árvore do kernel). Ela habilita `mmc0` com regulador 3,3 V, `i2c0` (AXP209), `usb_otg` em `peripheral` (console `ttyGS0`) e `ehci0/ohci0` (Wi-Fi interno).
+3. **`sun5i-a13-cybook-muse.dtb`** — compiled from the DTS in `usbhost/sun5i-a13-cybook-muse.dts.peripheral` (or from the kernel tree). It enables `mmc0` with the 3.3 V regulator, `i2c0` (AXP209), `usb_otg` in `peripheral` mode (`ttyGS0` console) and `ehci0/ohci0` (internal Wi-Fi).
 
-Também será usado o **rootfs base Alpine 3.20.9 armv7** (minirootfs), baixado de `https://dl-cdn.alpinelinux.org/alpine/v3.20/releases/armv7/`.
+You will also need the **Alpine 3.20.9 armv7 base rootfs** (minirootfs), downloaded from `https://dl-cdn.alpinelinux.org/alpine/v3.20/releases/armv7/`.
 
-### 5.2 Preparar o cartão (MBR + ext4 + U-Boot)
+### 5.2 Prepare the card (MBR + ext4 + U-Boot)
 
 ```bash
-# 1) Identifique o cartão (ex.: /dev/sdX). NÃO use a partição (/dev/sdX1) nos comandos de disco.
+# 1) Identify the card (e.g. /dev/sdX). Do NOT use the partition (/dev/sdX1) for disk-level commands.
 lsblk
 sudo umount /dev/sdX* 2>/dev/null
 
-# 2) Limpe o início do cartão e crie MBR com 1 partição começando no setor 2048 (1 MiB), tipo 83 (Linux)
+# 2) Wipe the start of the card and create an MBR with one partition starting at sector 2048 (1 MiB), type 83 (Linux)
 sudo wipefs -a /dev/sdX
 sudo dd if=/dev/zero of=/dev/sdX bs=1M count=4 conv=fsync
 echo 'label: dos
 start=2048, type=83' | sudo sfdisk /dev/sdX
-# Alternativa interativa: sudo fdisk /dev/sdX  → o, n (primária 1, início 2048, fim padrão), t (83), w
+# Interactive alternative: sudo fdisk /dev/sdX  → o, n (primary 1, start 2048, default end), t (83), w
 
-# 3) Formate em ext4 com as flags compatíveis com o U-Boot
+# 3) Format as ext4 with U-Boot-compatible features
 sudo mkfs.ext4 -L rootfs -O ^metadata_csum,^64bit,^orphan_file /dev/sdX1
-# (se o seu mkfs.ext4 for antigo e não conhecer ^orphan_file, remova essa flag)
+# (if your mkfs.ext4 is old and does not know ^orphan_file, drop that feature)
 
-# 4) Grave o U-Boot na área crua, no offset de 8 KiB
+# 4) Write U-Boot to the raw area at the 8 KiB offset
 sudo dd if=u-boot-sdboot.bin of=/dev/sdX bs=1024 seek=8 conv=notrunc,fsync
 ```
 
-O layout resultante fica assim:
+The resulting layout looks like this:
 
-![Layout do microSD](docs/img/sdcard.svg)
+![microSD layout](docs/img/sdcard.svg)
 
-### 5.3 Montar o rootfs e copiar o sistema
+### 5.3 Populate the rootfs and copy the system files
 
 ```bash
-# Monte a partição 1 (a primeira partição começa em 1 MiB)
+# Mount partition 1 (the first partition starts at 1 MiB)
 sudo mkdir -p /mnt/rootfs
 sudo mount /dev/sdX1 /mnt/rootfs
 
-# Extraia o Alpine minirootfs armv7 3.20.9
+# Extract the Alpine armv7 3.20.9 minirootfs
 curl -LO https://dl-cdn.alpinelinux.org/alpine/v3.20/releases/armv7/alpine-minirootfs-3.20.9-armv7.tar.gz
 sudo tar -xzf alpine-minirootfs-3.20.9-armv7.tar.gz -C /mnt/rootfs
 
-# Kernel, DTB e cópia do U-Boot
+# Kernel, DTB and a copy of U-Boot
 sudo mkdir -p /mnt/rootfs/boot
 sudo cp zImage /mnt/rootfs/boot/zImage
 sudo cp sun5i-a13-cybook-muse.dtb /mnt/rootfs/boot/sun5i-a13-cybook-muse.dtb
 sudo cp u-boot-sdboot.bin /mnt/rootfs/boot/u-boot-sdboot.bin
 
-# /init (versão genérica do repositório)
+# /init (generic template from this repository)
 sudo cp sdroot/init /mnt/rootfs/init
 sudo chmod 755 /mnt/rootfs/init
 ```
 
-Copie os scripts para o que o `/init` e o portal esperam encontrar em `/root/`:
+Copy the scripts to the locations `/init` and the portal expect under `/root/`:
 
 ```bash
 sudo mkdir -p /mnt/rootfs/root/doom /mnt/rootfs/root/.config
@@ -183,10 +183,10 @@ sudo cp gui/start-gui.sh gui/gui-session.sh gui/stop-gui.sh /mnt/rootfs/root/
 sudo cp doom/play-doom.sh doom/stop-doom.sh doom/play-doom-web.sh doom/stop-doom-web.sh /mnt/rootfs/root/
 sudo cp doom/web/doom-web.py /mnt/rootfs/root/doom/
 sudo chmod 755 /mnt/rootfs/root/*.py /mnt/rootfs/root/*.sh /mnt/rootfs/root/doom/doom-web.py
-sudo ln -sf /root/battery.py /mnt/rootfs/usr/bin/battery   # comando opcional "battery --json"
+sudo ln -sf /root/battery.py /mnt/rootfs/usr/bin/battery   # optional "battery --json" command
 ```
 
-Configs do XFCE (arquivos versionados em `gui/xfce/`):
+XFCE configs (tracked in `gui/xfce/`):
 
 ```bash
 sudo mkdir -p /mnt/rootfs/root/.config/xfce4/xfconf/xfce-perchannel-xml \
@@ -197,9 +197,9 @@ sudo cp gui/xfce/xfce4-panel.xml gui/xfce/xfwm4.xml gui/xfce/xsettings.xml \
 sudo cp gui/xfce/terminalrc /mnt/rootfs/root/.config/xfce4/terminal/terminalrc
 ```
 
-### 5.4 Instalar os pacotes no rootfs ARM (chroot com QEMU)
+### 5.4 Install packages into the ARM rootfs (chroot with QEMU)
 
-O rootfs é ARMv7; o jeito mais prático no PC é usar `qemu-user-static` + `chroot` (no macOS, um container `--platform linux/arm/v7`). Em um host Linux com `qemu-user-static` instalado:
+The rootfs is ARMv7; the easiest way on a PC is `qemu-user-static` + `chroot` (on macOS, a container with `--platform linux/arm/v7`). On a Linux host with `qemu-user-static` installed:
 
 ```bash
 sudo cp "$(command -v qemu-arm-static)" /mnt/rootfs/usr/bin/
@@ -210,16 +210,16 @@ sudo mount -t sysfs sysfs /mnt/rootfs/sys
 sudo chroot /mnt/rootfs /usr/bin/qemu-arm-static /bin/sh
 ```
 
-Dentro do chroot:
+Inside the chroot:
 
 ```sh
 apk update
-# Núcleo do servidor
+# Core server packages
 apk add ca-certificates python3 dropbear wpa_supplicant iw \
         lighttpd lighttpd-mod_auth lighttpd-mod_webdav \
         openssh-sftp-server rsync tailscale i2c-tools htop nano
 
-# Opcional: desktop XFCE + VNC
+# Optional: XFCE desktop + VNC
 apk add xvfb x11vnc xterm xfce4-session xfwm4 xfce4-panel xfce4-settings \
         thunar xfce4-terminal xfce4-appfinder xfce4-taskmanager \
         xfce4-screenshooter xfce4-notifyd xfce4-clipman-plugin xarchiver \
@@ -227,19 +227,19 @@ apk add xvfb x11vnc xterm xfce4-session xfwm4 xfce4-panel xfce4-settings \
         font-dejavu font-misc-misc gsettings-desktop-schemas \
         adwaita-icon-theme hicolor-icon-theme galculator mousepad
 
-# Opcional: compilar o Doom (build-base; libx11-dev só para a versão VNC)
+# Optional: build Doom (build-base; libx11-dev only for the VNC version)
 apk add build-base libx11-dev xwd xwininfo
 ```
 
-> O rootfs de referência também tinha os binários `dropbear`, `wpa_supplicant` e `iw` copiados do initramfs; instalá-los via `apk` é equivalente e mais limpo.
+> The reference rootfs also had `dropbear`, `wpa_supplicant` and `iw` copied from the initramfs; installing them via `apk` is equivalent and cleaner.
 
-### 5.5 Configurações obrigatórias no cartão (fora do git)
+### 5.5 Required configuration on the card (not in git)
 
-Ainda no chroot (ou pelos caminhos `/mnt/rootfs/...` no host). Os arquivos abaixo contêm **segredos ou dados da sua rede** e por isso não entram no repositório.
+Still inside the chroot (or through `/mnt/rootfs/...` paths on the host). These files contain **secrets or your network data** and are therefore not part of the repository.
 
-#### 5.5.1 Rede e Wi-Fi
+#### 5.5.1 Network and Wi-Fi
 
-Edite `/init` no topo **ou** crie `/etc/cybook.conf` (lido automaticamente pelo `/init`):
+Edit the top of `/init` **or** create `/etc/cybook.conf` (read automatically by `/init`):
 
 ```sh
 cat > /etc/cybook.conf <<'EOF'
@@ -247,35 +247,35 @@ CYBOOK_HOSTNAME=cybook
 CYBOOK_IP=192.168.1.50
 CYBOOK_NETMASK=255.255.255.0
 CYBOOK_GW=192.168.1.1
-# opcional: host que recebe um UDP "CYBOOK-IP <ip>" na porta 9999 (vazio desativa)
+# optional: host receiving a UDP "CYBOOK-IP <ip>" packet on port 9999 (empty disables)
 CYBOOK_NOTIFY_HOST=
 EOF
 ```
 
-Wi-Fi (obrigatório para o servidor ficar acessível sem console):
+Wi-Fi (required so the server is reachable without a serial console):
 
 ```sh
-wpa_passphrase "SUA_REDE_2G" "SUA_SENHA_WIFI" > /etc/wpa_supplicant.conf
+wpa_passphrase "YOUR_2G_SSID" "YOUR_WIFI_PASSWORD" > /etc/wpa_supplicant.conf
 sed -i '1i ctrl_interface=/var/run/wpa_supplicant' /etc/wpa_supplicant.conf
 chmod 600 /etc/wpa_supplicant.conf
 ```
 
-> O RTL8188EU só funciona em **2,4 GHz**. Prefira canais 1, 6 ou 11; o canal 8 causou queda de taxa para 1 Mbps nos testes.
+> The RTL8188EU only works on **2.4 GHz**. Prefer channels 1, 6 or 11; channel 8 caused the rate to drop to 1 Mbps during testing.
 
-#### 5.5.2 SSH, chave de host e senha do root
+#### 5.5.2 SSH, host key and root password
 
 ```sh
 mkdir -p /root/.ssh /etc/dropbear
 chmod 700 /root /root/.ssh
-# cole a SUA chave pública (equivalente ao cybook_key.pub, que não é versionado)
+# paste YOUR public key (equivalent to cybook_key.pub, which is not tracked)
 vi /root/.ssh/authorized_keys
 chmod 600 /root/.ssh/authorized_keys
 
-# chave de host do dropbear (o /init sobe dropbear sem -R, então ela precisa existir)
+# dropbear host key (/init starts dropbear without -R, so it must already exist)
 dropbearkey -t ed25519 -f /etc/dropbear/dropbear_ed25519_host_key
 chmod 600 /etc/dropbear/dropbear_ed25519_host_key
 
-# senha do root (opcional se você usa só chave SSH; o hash fica em /etc/shadow)
+# root password (optional if you only use an SSH key; the hash lives in /etc/shadow)
 passwd root
 ```
 
@@ -331,17 +331,17 @@ mimetype.assign = (
 )
 EOF
 
-# usuário:realm:md5(usuario:realm:senha)  — troque USUARIO e SENHA
+# user:realm:md5(user:realm:password)  — change USER and PASSWORD
 python3 - <<'PY' > /etc/lighttpd/webdav.htdigest
 import hashlib
-u, r, p = "share", "Cybook Share", "TROQUE_ESTA_SENHA"
+u, r, p = "share", "Cybook Share", "CHANGE_THIS_PASSWORD"
 print(f"{u}:{r}:{hashlib.md5(f'{u}:{r}:{p}'.encode()).hexdigest()}")
 PY
 chown root:lighttpd /etc/lighttpd/webdav.htdigest
 chmod 640 /etc/lighttpd/webdav.htdigest
 ```
 
-#### 5.5.4 Swap de 512 MB
+#### 5.5.4 512 MB swap file
 
 ```sh
 dd if=/dev/zero of=/swapfile bs=1M count=512 status=none
@@ -349,93 +349,93 @@ chmod 600 /swapfile
 mkswap -L swap /swapfile
 ```
 
-O `/init` ativa `/swapfile` automaticamente com `swapon`.
+`/init` enables `/swapfile` automatically with `swapon`.
 
-#### 5.5.5 AdGuard Home (opcional, mas usado pelo portal)
+#### 5.5.5 AdGuard Home (optional, but used by the portal)
 
 ```sh
 mkdir -p /opt/AdGuardHome
-# baixe o release oficial v1.0.2 Linux armv7 e extraia em /opt/AdGuardHome
+# download the official v1.0.2 Linux armv7 release and extract it into /opt/AdGuardHome
 # https://github.com/AdguardTeam/AdGuardHome/releases/download/v1.0.2/AdGuardHome_linux_armv7.tar.gz
 chmod 700 /opt/AdGuardHome
 ```
 
-O `/init` só inicia o AdGuard se o relógio estiver válido (`date +%Y >= 2025`), depois do SNTP, para não apagar o `stats.db`. O `AdGuardHome.yaml` (senha admin com hash, filtros, DHCP) e a pasta `data/` são gerados no primeiro acesso à UI `http://<ip>:3000` ou via API `/control/install/configure`; **não são versionados**. O portal espera o binário em `/opt/AdGuardHome/AdGuardHome` e o config em `/opt/AdGuardHome/AdGuardHome.yaml`.
+`/init` only starts AdGuard when the clock is valid (`date +%Y >= 2025`), after SNTP, so it does not wipe `stats.db`. `AdGuardHome.yaml` (hashed admin password, filters, DHCP) and the `data/` folder are generated on first access to the UI at `http://<ip>:3000` or through `/control/install/configure`; they are **not tracked**. The portal expects the binary at `/opt/AdGuardHome/AdGuardHome` and the config at `/opt/AdGuardHome/AdGuardHome.yaml`.
 
-Para importar uma lista de filtros via API (opcional), use `adguard/import_filters.py` com `AGH_PASS` definido e o JSON em `/tmp/ListasAdguard.json`; desative filtros grandes em vez de apagá-los se faltar RAM.
+To import a list of filters through the API (optional), use `adguard/import_filters.py` with `AGH_PASS` set and the JSON file at `/tmp/ListasAdguard.json`; disable large filters instead of deleting them if RAM is tight.
 
-#### 5.5.6 Desktop XFCE via VNC (opcional)
+#### 5.5.6 XFCE desktop via VNC (optional)
 
 ```sh
 mkdir -p /root/.vnc
-x11vnc -storepasswd "SUA_SENHA_VNC" /root/.vnc/passwd
+x11vnc -storepasswd "YOUR_VNC_PASSWORD" /root/.vnc/passwd
 chmod 600 /root/.vnc/passwd
 ```
 
-O `start-gui.sh` também aceita `CYBOOK_VNC_PASS` na primeira execução se `/root/.vnc/passwd` não existir. O wallpaper em `/root/.config/cybook/wallpaper.png` é opcional (imagem ignorada no git). O desktop **não sobe no boot**: use os botões do portal ou `/root/start-gui.sh` / `/root/stop-gui.sh`.
+`start-gui.sh` also accepts `CYBOOK_VNC_PASS` on first run if `/root/.vnc/passwd` does not exist. The wallpaper at `/root/.config/cybook/wallpaper.png` is optional (image ignored in git). The desktop **does not start at boot**: use the portal buttons or `/root/start-gui.sh` / `/root/stop-gui.sh`.
 
-#### 5.5.7 Doom Web (opcional)
+#### 5.5.7 Doom Web (optional)
 
-Baixe o Freedoom 0.13.0 (`freedoom1.wad`, ~28,8 MB) e compile o `doomgeneric` com o backend web do repositório:
+Download Freedoom 0.13.0 (`freedoom1.wad`, ~28.8 MB) and build `doomgeneric` with the web backend from this repository:
 
 ```sh
-# com as fontes do doomgeneric em /root/doom (não versionadas)
-cp doomgeneric_web.c Makefile.web /root/doom/    # vindos de doom/web/
+# with the doomgeneric sources in /root/doom (not tracked)
+cp doomgeneric_web.c Makefile.web /root/doom/    # from doom/web/
 cd /root/doom
-make -f Makefile.web                              # gera ./doomgeneric-web
+make -f Makefile.web                              # produces ./doomgeneric-web
 ```
 
-O script `/root/play-doom-web.sh` procura `doomgeneric-web`, `freedoom1.wad` e `doom-web.py` em `/root/doom`. Para a versão no VNC, compile o `doomgeneric` normal com backend Xlib (`libx11-dev`).
+`/root/play-doom-web.sh` expects `doomgeneric-web`, `freedoom1.wad` and `doom-web.py` in `/root/doom`. For the VNC version, build the regular `doomgeneric` with the Xlib backend (`libx11-dev`).
 
-### 5.6 Finalizar, ejetar e ligar
+### 5.6 Finish, eject and boot
 
 ```sh
-# saia do chroot, se estiver nele
+# leave the chroot first, if you are in it
 sync
 sudo umount /mnt/rootfs/dev /mnt/rootfs/proc /mnt/rootfs/sys 2>/dev/null
 sudo umount /mnt/rootfs
 sudo eject /dev/sdX
 ```
 
-1. Insira o microSD no Cybook e ligue normalmente (sem segurar botão).
-2. Aguarde o boot (~15–40 s; o AdGuard leva mais 25–40 s para o DNS responder).
-3. Acesse `http://<CYBOOK_IP>:8082` no navegador ou `ssh root@<CYBOOK_IP>`.
+1. Insert the microSD card into the Cybook and power it on normally (no button needed).
+2. Wait for boot (~15–40 s; AdGuard takes another 25–40 s before DNS responds).
+3. Open `http://<CYBOOK_IP>:8082` in a browser or connect with `ssh root@<CYBOOK_IP>`.
 
-Se precisar acompanhar o boot sem rede, conecte o micro USB ao computador: o console serial aparece como `/dev/ttyGS0` no Linux ou `/dev/cu.usbmodem*` no macOS (115200 baud). O `usbexec.py` do repositório ajuda a enviar comandos por essa porta (`CYBOOK_USB=/dev/cu.usbmodem101 python3 usbexec.py 'uname -a'`).
+To watch the boot without a network, connect the micro USB cable to a computer: the serial console appears as `/dev/ttyGS0` on Linux or `/dev/cu.usbmodem*` on macOS (115200 baud). The repository's `usbexec.py` can send commands through that port (`CYBOOK_USB=/dev/cu.usbmodem101 python3 usbexec.py 'uname -a'`).
 
-### 5.7 Pós-instalação
+### 5.7 Post-installation
 
-#### Tailscale (acesso remoto)
+#### Tailscale (remote access)
 
-O `tailscaled` já sobe pelo `/init` em `--tun=userspace-networking`. Após o primeiro boot, faça login uma vez (o estado fica em `/var/lib/tailscale/tailscaled.state`, fora do git):
+`tailscaled` is already started by `/init` in `--tun=userspace-networking` mode. After the first boot, log in once (state is stored in `/var/lib/tailscale/tailscaled.state`, outside git):
 
 ```sh
 tailscale up
-tailscale set --advertise-exit-node=false   # exit node desativado (recomendado neste hardware)
+tailscale set --advertise-exit-node=false   # exit node disabled (recommended on this hardware)
 for p in 22 3000 5900 8080 8082 8083; do
   tailscale serve --bg --tcp=$p tcp://127.0.0.1:$p
 done
 tailscale status
 ```
 
-Os serviços continuam ouvindo apenas na LAN/tailnet; não exponha essas portas diretamente na internet.
+Services keep listening only on the LAN/tailnet; do not expose these ports directly to the internet.
 
 ---
 
-## 6. Dicas e solução de problemas
+## 6. Tips and troubleshooting
 
-- **Não inicializa pelo SD:** confirme que o U-Boot foi gravado em `seek=8` (8 KiB), que a partição 1 começa no setor 2048 e que o `ext4` foi criado sem `metadata_csum`/`64bit`/`orphan_file`.
-- **Sem Wi-Fi:** verifique `iw dev wlan0 link`, o SSID/senha em `/etc/wpa_supplicant.conf` e se a rede é 2,4 GHz. O kernel deve ter o firmware `rtl8188eufw.bin` embutido; o `/init` ainda tenta refazer o bind do `rtl8xxxu` como fallback.
-- **AdGuard não responde:** aguarde 25–40 s após o boot/início; se o relógio estiver incorreto o `/init` propositalmente não inicia o AdGuard. Veja `/root/sntp-sync.log` e `/tmp/adguard.log`.
-- **Pouca memória / OOM:** 256 MB é apertado. O swap de 512 MB é obrigatório para o AdGuard. Evite rodar desktop XFCE junto com AdGuard + Tailscale por muito tempo; pare serviços pesados pelo portal antes de abrir o VNC. O `oom_score_adj` protege os serviços essenciais e sacrifica o GUI primeiro.
-- **Portal com serviços parados:** use os botões do card Serviços; o log fica em `/root/service-action.log`.
-- **VNC não inicia:** falta `/root/.vnc/passwd` (ou `CYBOOK_VNC_PASS`); veja `/tmp/start-gui.log`.
-- **WebDAV 401/403:** confira o formato do `webdav.htdigest` (realm deve ser exatamente `Cybook Share`), permissões `root:lighttpd 640` e dono de `/srv/share`.
-- **Aparelho travou / reset:** desligue, remova o microSD e ligue para voltar ao firmware original. Não é necessário regravar a NAND.
+- **It does not boot from SD:** check that U-Boot was written at `seek=8` (8 KiB), that partition 1 starts at sector 2048 and that `ext4` was created without `metadata_csum`/`64bit`/`orphan_file`.
+- **No Wi-Fi:** check `iw dev wlan0 link`, the SSID/password in `/etc/wpa_supplicant.conf` and that the network is 2.4 GHz. The kernel must include the `rtl8188eufw.bin` firmware; `/init` also retries the `rtl8xxxu` bind as a fallback.
+- **AdGuard not responding:** wait 25–40 s after boot/start; if the clock is wrong, `/init` intentionally does not start AdGuard. Check `/root/sntp-sync.log` and `/tmp/adguard.log`.
+- **Low memory / OOM:** 256 MB is tight. The 512 MB swap file is required for AdGuard. Avoid running the XFCE desktop alongside AdGuard + Tailscale for long periods; stop heavy services from the portal before opening VNC. `oom_score_adj` protects essential services and sacrifices the GUI first.
+- **Portal shows stopped services:** use the buttons in the Services card; the log is at `/root/service-action.log`.
+- **VNC does not start:** `/root/.vnc/passwd` is missing (or `CYBOOK_VNC_PASS` is unset); check `/tmp/start-gui.log`.
+- **WebDAV 401/403:** make sure `webdav.htdigest` uses the exact realm `Cybook Share`, permissions are `root:lighttpd 640` and `/srv/share` has the right owner.
+- **Device hung / reset:** power off, remove the microSD card and power on to return to the original firmware. No NAND reflash is needed.
 
-## 7. Segurança
+## 7. Security
 
-- Nunca faça commit de `cybook_key`, senhas, `NOTES.md`, configs de Wi-Fi/WebDAV/AdGuard/Tailscale ou dumps do aparelho; o `.gitignore` já bloqueia esses caminhos.
-- Gere chaves e senhas próprias; não reutilize as de exemplo.
-- O portal, AdGuard, WebDAV, VNC e SSH foram feitos para LAN/tailnet. Se for expor algo, use o Tailscale e mantenha o exit node desativado.
-- Antes de publicar um fork, rode `git status --ignored` e revise o que está sendo versionado.
+- Never commit `cybook_key`, passwords, `NOTES.md`, Wi-Fi/WebDAV/AdGuard/Tailscale configs or device dumps; `.gitignore` already blocks those paths.
+- Generate your own keys and passwords; do not reuse the examples.
+- The portal, AdGuard, WebDAV, VNC and SSH are meant for LAN/tailnet use. If you need to expose anything, use Tailscale and keep the exit node disabled.
+- Before publishing a fork, run `git status --ignored` and review what is being tracked.

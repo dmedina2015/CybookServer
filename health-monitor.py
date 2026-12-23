@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Monitor persistente do Cybook.
+"""Persistent Cybook monitor.
 
-1) /root/health-monitor.log (JSONL): a cada 30 s grava bateria (AXP209),
-   Wi-Fi, AdGuard (DNS/UI/RSS), Tailscale (status/RSS), memoria e load.
-   Rotacao por tamanho (5 MiB, guarda .1 e .2).
+1) /root/health-monitor.log (JSONL): every 30 s records battery (AXP209),
+   Wi-Fi, AdGuard (DNS/UI/RSS), Tailscale (status/RSS), memory and load.
+   Rotation by size (5 MiB, keeps .1 and .2).
 
-2) /root/resource-monitor.log (JSONL): a cada 15 min grava snapshot de
-   CPU (delta de 1 s), load, memoria e swap. Rotaciona a cada 5 dias
-   (guarda .1 e .2).
+2) /root/resource-monitor.log (JSONL): every 15 min records a snapshot of
+   CPU (1 s delta), load, memory and swap. Rotates every 5 days
+   (keeps .1 and .2).
 """
 import json
 import os
@@ -32,7 +32,7 @@ INTERVAL = int(os.environ.get("HEALTH_INTERVAL", "30"))
 RESOURCE_LOG = os.environ.get("RESOURCE_LOG", "/root/resource-monitor.log")
 RESOURCE_INTERVAL = int(os.environ.get("RESOURCE_INTERVAL", "900"))
 RESOURCE_ROTATE_DAYS = float(os.environ.get("RESOURCE_ROTATE_DAYS", "5"))
-RESOURCE_KEEP = int(os.environ.get("RESOURCE_KEEP", "2"))  # .1 e .2
+RESOURCE_KEEP = int(os.environ.get("RESOURCE_KEEP", "2"))  # .1 and .2
 
 TS_SOCK = "/var/run/tailscale/tailscaled.sock"
 DNS_NAME = "example.com"
@@ -75,7 +75,7 @@ def _first_entry_time(path):
 
 
 def rotate_resource_if_due():
-    """Rotaciona quando o bloco atual tem >= 5 dias (pela primeira amostra)."""
+    """Rotate when the current block spans >= 5 days (based on the first sample)."""
     try:
         if not os.path.exists(RESOURCE_LOG):
             return
@@ -84,7 +84,7 @@ def rotate_resource_if_due():
             return
         if time.time() - first < RESOURCE_ROTATE_DAYS * 86400:
             return
-        # empurra .N-1 -> .N ... .1 -> .2 (e descarta o mais antigo)
+        # shift .N-1 -> .N ... .1 -> .2 (and discard the oldest)
         for i in range(RESOURCE_KEEP, 1, -1):
             src = "%s.%d" % (RESOURCE_LOG, i - 1)
             dst = "%s.%d" % (RESOURCE_LOG, i)
@@ -200,7 +200,7 @@ def wifi_probe():
 
 def adguard_probe():
     res = {"ok": False}
-    # DNS local na porta 53
+    # Local DNS on port 53
     try:
         tid = random.randint(0, 65535)
         q = struct.pack(">HHHHHH", tid, 0x0100, 1, 0, 0, 0)
@@ -226,7 +226,7 @@ def adguard_probe():
     except Exception as e:
         res["dns_ok"] = False
         res["dns_err"] = type(e).__name__
-    # UI HTTP 3000
+    # HTTP UI on port 3000
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         s.settimeout(2.0)
@@ -235,7 +235,7 @@ def adguard_probe():
         res["ui3000"] = (rc == 0)
     except Exception:
         res["ui3000"] = False
-    # PID/RSS do AdGuardHome
+    # AdGuardHome PID/RSS
     try:
         for pid in os.listdir("/proc"):
             if not pid.isdigit():
@@ -307,7 +307,7 @@ def tailscale_probe():
     except Exception as e:
         res["ok"] = False
         res["err"] = type(e).__name__ + ":" + str(e)[:120]
-    # PID/RSS do tailscaled
+    # tailscaled PID/RSS
     try:
         for pid in os.listdir("/proc"):
             if not pid.isdigit():
@@ -352,7 +352,7 @@ def resource_snapshot():
         names = ["user", "nice", "system", "idle", "iowait", "irq", "softirq", "steal"]
         total = sum(d)
         if total > 0:
-            # user inclui nice? deixamos separados; uso = total - idle - iowait
+            # does user include nice? keep them separate; used = total - idle - iowait
             busy = total - d[3] - d[4]
             cpu["total_pct"] = round(100.0 * busy / total, 2)
             for name, val in zip(names, d):
@@ -413,7 +413,7 @@ def write_resource():
 
 
 def main():
-    next_resource = time.monotonic()  # primeira amostra imediata
+    next_resource = time.monotonic()  # first sample immediately
     while True:
         if time.monotonic() >= next_resource:
             try:

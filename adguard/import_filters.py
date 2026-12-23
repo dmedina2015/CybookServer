@@ -22,10 +22,10 @@ def req(path, data=None, timeout=180):
 
 st, b = req("/control/login", {"name": USER, "password": PASS}, timeout=20)
 if st != 200:
-    print("LOGIN FALHOU", st, b[:200]); sys.exit(1)
+    print("LOGIN FAILED", st, b[:200]); sys.exit(1)
 
 items = json.load(open("/tmp/ListasAdguard.json"))["filters"]
-print("itens no JSON:", len(items), "esperado enabled=true:", sum(1 for x in items if x["enabled"]), "false:", sum(1 for x in items if not x["enabled"]), flush=True)
+print("items in JSON:", len(items), "expected enabled=true:", sum(1 for x in items if x["enabled"]), "false:", sum(1 for x in items if not x["enabled"]), flush=True)
 
 def status_filters():
     st, b = req("/control/filtering/status", timeout=30)
@@ -61,7 +61,7 @@ for idx, it in enumerate(items, 1):
             time.sleep(0.5)
         if not cur:
             errors.append((name, "not found after add"))
-            print("[%d/42] ADD OK MAS NAO ACHOU %s" % (idx, name), flush=True); continue
+            print("[%d/42] ADD OK BUT NOT FOUND %s" % (idx, name), flush=True); continue
     else:
         already += 1
 
@@ -95,17 +95,17 @@ for it in items:
     if not f: missing.append(name); continue
     if f.get("name") != name or bool(f.get("enabled")) != en:
         mismatch.append((name, f.get("name"), en, f.get("enabled")))
-print("RESUMO: adicionados=%d ja_existiam=%d atualizados_ok=%d erros=%d" % (added, already, updated, len(errors)))
-print("VALIDACAO: total_filtros=%d presentes_42=%d faltando=%d mismatch=%d" % (len(fl or {}), 42 - len(missing), len(missing), len(mismatch)))
+print("SUMMARY: added=%d already_existed=%d updated_ok=%d errors=%d" % (added, already, updated, len(errors)))
+print("VALIDATION: total_filters=%d present_42=%d missing=%d mismatch=%d" % (len(fl or {}), 42 - len(missing), len(missing), len(mismatch)))
 present = [it for it in items if it["url"].strip() in (fl or {})]
 dis_expected = [it["name"] for it in items if not it["enabled"]]
 dis_actual = [it["name"] for it in present if not fl[it["url"].strip()].get("enabled")]
 en_actual = [it["name"] for it in present if fl[it["url"].strip()].get("enabled")]
-print("ativos_entre_42=%d desativados_entre_42=%d" % (len(en_actual), len(dis_actual)))
-print("desativados atuais:", sorted(dis_actual))
-print("desativados esperados:", sorted(dis_expected))
+print("active_among_42=%d disabled_among_42=%d" % (len(en_actual), len(dis_actual)))
+print("currently disabled:", sorted(dis_actual))
+print("expected disabled:", sorted(dis_expected))
 zero_rules = [(f.get("name"), f.get("id")) for it in present if it["enabled"] for f in [fl[it["url"].strip()]] if not f.get("rules_count")]
-print("ativos com rules_count=0 (podem estar baixando ou falharam):", zero_rules)
-for m in missing: print("FALTANDO:", m)
+print("active with rules_count=0 (may be downloading or failed):", zero_rules)
+for m in missing: print("MISSING:", m)
 for m in mismatch: print("MISMATCH:", m)
-for e in errors: print("ERRO:", e)
+for e in errors: print("ERROR:", e)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Executa um comando no Cybook pelo console serial USB (/dev/cu.usbmodem101)."""
+"""Run a command on the Cybook through the USB serial console (/dev/cu.usbmodem101)."""
 import os, sys, time, select, termios, tty, secrets
 
 PORT = os.environ.get("CYBOOK_USB", "/dev/cu.usbmodem101")
@@ -26,7 +26,7 @@ def drain(seconds=0.2):
             except Exception:
                 pass
 
-# drena buffer e desliga eco para os marcadores nao aparecerem no eco
+# drain buffer and disable echo so markers do not show up in the echo
 drain(0.3)
 os.write(fd, b"\n")
 drain(0.3)
@@ -54,10 +54,10 @@ while time.time() < deadline:
         continue
     buf += d
     if end.encode() in buf:
-        # pega qualquer resto imediato
+        # grab any immediate remainder
         drain(0.2)
         break
-# reabilita eco e fecha
+# re-enable echo and close
 try:
     os.write(fd, b"stty echo 2>/dev/null\n")
 except Exception:
@@ -78,5 +78,5 @@ while lines and lines[-1].strip() == "":
     lines.pop()
 print("\n".join(lines).strip())
 if end not in text:
-    print("\n[timeout aguardando marcador final]", file=sys.stderr)
+    print("\n[timeout waiting for final marker]", file=sys.stderr)
     sys.exit(124)

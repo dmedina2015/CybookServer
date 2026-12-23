@@ -1,11 +1,11 @@
 #!/bin/sh
-# Desligamento/reinicio seguro do Cybook (portal e linha de comando).
-# Uso: /root/system-action.sh reboot|poweroff
+# Safe shutdown/reboot for the Cybook (portal and command line).
+# Usage: /root/system-action.sh reboot|poweroff
 ACTION="$1"
 LOG=/root/system-action.log
-echo "$(date -u '+%Y-%m-%d %H:%M:%S') system-action inicio action=$ACTION" >> "$LOG"
+echo "$(date -u '+%Y-%m-%d %H:%M:%S') system-action start action=$ACTION" >> "$LOG"
 
-# 1) Encerra o AdGuard Home com SIGTERM para ele gravar stats.db/querylog
+# 1) Stop AdGuard Home with SIGTERM so it flushes stats.db/querylog
 ADG_PID=$(cat /tmp/adguard.pid 2>/dev/null)
 if [ -n "$ADG_PID" ] && [ -d "/proc/$ADG_PID" ] && grep -qa AdGuardHome "/proc/$ADG_PID/cmdline" 2>/dev/null; then
   kill -TERM "$ADG_PID" 2>/dev/null
@@ -17,23 +17,23 @@ if [ -n "$ADG_PID" ] && [ -d "/proc/$ADG_PID" ] && grep -qa AdGuardHome "/proc/$
     sleep 0.1
     i=$((i+1))
   done
-  echo "$(date -u '+%Y-%m-%d %H:%M:%S') adguard encerrado (espera=${i}00ms)" >> "$LOG"
+  echo "$(date -u '+%Y-%m-%d %H:%M:%S') adguard stopped (wait=${i}00ms)" >> "$LOG"
 else
-  echo "$(date -u '+%Y-%m-%d %H:%M:%S') adguard nao estava rodando" >> "$LOG"
+  echo "$(date -u '+%Y-%m-%d %H:%M:%S') adguard was not running" >> "$LOG"
 fi
 
-# 2) Para VNC/Doom se estiverem ativos (nao e' obrigatorio, mas deixa limpo)
+# 2) Stop VNC/Doom if running (optional, but leaves a clean state)
 [ -x /root/stop-gui.sh ] && /root/stop-gui.sh >/dev/null 2>&1
 [ -x /root/stop-doom-web.sh ] && /root/stop-doom-web.sh >/dev/null 2>&1
 
-# 3) Garante que tudo esta gravado no cartao SD
+# 3) Make sure everything is flushed to the SD card
 sync
 sync
-echo "$(date -u '+%Y-%m-%d %H:%M:%S') sync concluido" >> "$LOG"
+echo "$(date -u '+%Y-%m-%d %H:%M:%S') sync complete" >> "$LOG"
 
 case "$ACTION" in
   reboot)
-    echo "$(date -u '+%Y-%m-%d %H:%M:%S') executando reboot -f" >> "$LOG"
+    echo "$(date -u '+%Y-%m-%d %H:%M:%S') executing reboot -f" >> "$LOG"
     reboot -f
     ;;
   poweroff|shutdown)
@@ -50,11 +50,11 @@ try:
 finally:
     os.close(fd)
 PYEOF
-    echo "$(date -u '+%Y-%m-%d %H:%M:%S') fallback poweroff -f (AXP nao desligou?)" >> "$LOG"
+    echo "$(date -u '+%Y-%m-%d %H:%M:%S') fallback poweroff -f (AXP did not power off?)" >> "$LOG"
     poweroff -f
     ;;
   *)
-    echo "uso: $0 reboot|poweroff" >&2
+    echo "usage: $0 reboot|poweroff" >&2
     exit 2
     ;;
 esac

@@ -5,21 +5,21 @@
    ╚██████╗      ██║     ██████╔╝  ╚██████╔╝  ╚██████╔╝  ██║  ██╗
     ╚═════╝      ╚═╝     ╚═════╝    ╚═════╝    ╚═════╝   ╚═╝  ╚═╝
 
-                  M U S E   ·   S E R V E D O R
+                  M U S E   ·   S E R V E R
 
   ────────────────────────────────────────────────────────────────────────
-  hostname: <hostname>    LAN: <ip-do-cybook>    Tailscale: <ip-tailscale>
+  hostname: <hostname>    LAN: <cybook-ip>    Tailscale: <tailscale-ip>
   ────────────────────────────────────────────────────────────────────────
-  SERVIÇOS
-   ● AdGuard Home      DNS :53  ·  UI http://<ip-do-cybook>:3000
-   ● Painel de Saúde   http://<ip-do-cybook>:8082
-   ● WebDAV            http://<ip-do-cybook>:8083   (/srv/share · share)
-   ● SSH + SFTP        ssh root@<ip-do-cybook>   (chave cybook_key)
-   ○ Desktop VNC       :5900  sob demanda — /root/start-gui.sh
-   ○ Doom Web          http://<ip-do-cybook>:8080  — /root/play-doom-web.sh
+  SERVICES
+   ● AdGuard Home      DNS :53  ·  UI http://<cybook-ip>:3000
+   ● Health Dashboard  http://<cybook-ip>:8082
+   ● WebDAV            http://<cybook-ip>:8083   (/srv/share · share)
+   ● SSH + SFTP        ssh root@<cybook-ip>   (key cybook_key)
+   ○ Desktop VNC       :5900  on demand — /root/start-gui.sh
+   ○ Doom Web          http://<cybook-ip>:8080  — /root/play-doom-web.sh
    ● Tailscale VPN     <ip-tailscale>  ·  <hostname>.tailXXXX.ts.net
                        portal :8082 · WebDAV :8083 · AdGuard :3000 · SSH :22
 
   ────────────────────────────────────────────────────────────────────────
-  Dica: battery  ·  free -m  ·  df -h  ·  tailscale status
-  Reboot/desligar: /root/system-action.sh reboot|poweroff  (ou botões no portal)
+  Tip: battery  ·  free -m  ·  df -h  ·  tailscale status
+  Reboot/shutdown: /root/system-action.sh reboot|poweroff  (or buttons in the portal)

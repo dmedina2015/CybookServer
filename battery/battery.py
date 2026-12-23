@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Le a bateria do Cybook Muse via AXP209 (/dev/i2c-0, addr 0x34)."""
+"""Read the Cybook Muse battery via AXP209 (/dev/i2c-0, addr 0x34)."""
 import fcntl
 import json
 import os
@@ -86,22 +86,22 @@ def main():
         print(json.dumps(b, indent=2))
         return
     st = {
-        "charging": "CARREGANDO",
-        "discharging": "DESCARREGANDO",
-        "full": "CHEIA",
-        "not_charging": "NAO CARREGANDO",
-        "absent": "SEM BATERIA",
+        "charging": "CHARGING",
+        "discharging": "DISCHARGING",
+        "full": "FULL",
+        "not_charging": "NOT CHARGING",
+        "absent": "NO BATTERY",
     }.get(b["status"], b["status"])
     if b["charging"] and b["charge_current_ma"] > 0:
-        cur = "+%.1f mA (carga)" % b["charge_current_ma"]
+        cur = "+%.1f mA (charging)" % b["charge_current_ma"]
     elif b["discharge_current_ma"] > 0:
-        cur = "-%.1f mA (descarga)" % b["discharge_current_ma"]
+        cur = "-%.1f mA (discharging)" % b["discharge_current_ma"]
     else:
         cur = "0 mA"
-    print("Bateria: %d%% | %s | %.2f V | %s | saude=%s | USB=%s" % (
+    print("Battery: %d%% | %s | %.2f V | %s | health=%s | USB=%s" % (
         b["capacity"], st, b["voltage_mv"] / 1000.0, cur,
-        "boa" if b["health"] == "good" else "RUIM",
-        "sim" if b["vbus"] else "nao"))
+        "good" if b["health"] == "good" else "BAD",
+        "yes" if b["vbus"] else "no"))
 
 if __name__ == "__main__":
     main()

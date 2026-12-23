@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Sincroniza o relogio do sistema via SNTP (sem RTC no Cybook).
+"""Synchronize the system clock over SNTP (the Cybook has no RTC).
 
-Uso: /root/sntp-sync.py [--quiet]
-Necessario antes de iniciar o AdGuard Home: o AdGuard v1.0.x apaga todo o
-stats.db se iniciar com o relogio em 1970 (deleteOldUnits com underflow).
+Usage: /root/sntp-sync.py [--quiet]
+Required before starting AdGuard Home: AdGuard v1.0.x wipes the whole
+stats.db if started with the clock in 1970 (deleteOldUnits underflow).
 """
 import socket
 import struct
@@ -31,11 +31,11 @@ def query(host, timeout=1.5):
     finally:
         s.close()
     if len(data) < 48:
-        raise ValueError("resposta curta")
+        raise ValueError("short response")
     stratum = data[1]
     mode = data[0] & 0x07
     if stratum == 0 or stratum >= 16 or mode != 4:
-        raise ValueError("stratum/mode invalidos: %d/%d" % (stratum, mode))
+        raise ValueError("invalid stratum/mode: %d/%d" % (stratum, mode))
     sec, frac = struct.unpack("!II", data[40:48])
     if sec == 0:
         raise ValueError("transmit timestamp zero")
@@ -47,7 +47,7 @@ def query(host, timeout=1.5):
 def main():
     quiet = "--quiet" in sys.argv
     if not hasattr(time, "clock_settime"):
-        print("sntp-sync: time.clock_settime indisponivel", file=sys.stderr)
+        print("sntp-sync: time.clock_settime unavailable", file=sys.stderr)
         return 1
     for attempt in range(3):
         for host in SERVERS:
@@ -55,11 +55,11 @@ def main():
                 target, now, stratum = query(host)
             except Exception as e:
                 if not quiet:
-                    print("sntp-sync: %s falhou: %s" % (host, e))
+                    print("sntp-sync: %s failed: %s" % (host, e))
                 continue
             if target < 1600000000 or target > 2500000000:
                 if not quiet:
-                    print("sntp-sync: %s devolveu timestamp suspeito" % host)
+                    print("sntp-sync: %s returned a suspicious timestamp" % host)
                 continue
             diff = target - now
             if abs(diff) > 0.05:
@@ -71,7 +71,7 @@ def main():
                          dt.tm_hour, dt.tm_min, dt.tm_sec))
             return 0
         time.sleep(1)
-    print("sntp-sync: nenhum servidor NTP respondeu", file=sys.stderr)
+    print("sntp-sync: no NTP server responded", file=sys.stderr)
     return 1
 
 

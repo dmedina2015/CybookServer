@@ -9,7 +9,7 @@ export XDG_DATA_HOME=/root/.local/share
 export LANG=pt_BR.UTF-8
 export LANGUAGE=pt_BR:pt:en
 
-# Protege os servicos essenciais: se faltar memoria, o OOM mata o desktop antes
+# Protect essential services: if memory runs short, the OOM killer takes the desktop first
 for p in /proc/[0-9]*; do
   c=$(tr '\0' ' ' < "$p/cmdline" 2>/dev/null)
   case "$c" in
@@ -19,8 +19,8 @@ for p in /proc/[0-9]*; do
   esac
 done
 
-# Sobe o desktop leve: xfwm4 + painel + xfsettingsd; papel de parede via feh
-# (sem xfdesktop para economizar RAM). Filhos herdam oom_score_adj=500.
+# Start the lightweight desktop: xfwm4 + panel + xfsettingsd; wallpaper via feh
+# (no xfdesktop to save RAM). Children inherit oom_score_adj=500.
 sh -c 'echo 500 > /proc/self/oom_score_adj 2>/dev/null; exec xfsettingsd' >/tmp/xfsettingsd.log 2>&1 &
 sleep 0.5
 sh -c 'echo 500 > /proc/self/oom_score_adj 2>/dev/null; exec xfwm4' >/tmp/xfwm4.log 2>&1 &

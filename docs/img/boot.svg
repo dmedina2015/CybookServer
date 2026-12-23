@@ -17,52 +17,52 @@
   </defs>
 
   <rect width="1200" height="430" class="bg"/>
-  <text x="40" y="46" class="ttl">Sequência de boot — do cartão ao portal</text>
-  <text x="40" y="70" class="sub">Inserindo o microSD e ligando o aparelho, o BROM do A13 dá preferência ao cartão antes da NAND.</text>
+  <text x="40" y="46" class="ttl">Boot sequence — from SD card to portal</text>
+  <text x="40" y="70" class="sub">With the microSD inserted and the device powered on, the A13 BROM prefers the card over NAND.</text>
 
   <rect x="40" y="110" width="200" height="150" rx="14" class="step"/>
-  <text x="58" y="138" class="n">1 · BROM A13</text>
-  <text x="58" y="166" class="s">Lê o microSD</text>
-  <text x="58" y="188" class="sm">mmc0 tem prioridade</text>
-  <text x="58" y="206" class="sm">sobre a NAND</text>
-  <text x="58" y="224" class="sm">sem apertar botão</text>
-  <text x="58" y="242" class="sm">NAND não é escrita</text>
+  <text x="58" y="138" class="n">1 · A13 BROM</text>
+  <text x="58" y="166" class="s">Reads the microSD</text>
+  <text x="58" y="188" class="sm">mmc0 takes priority</text>
+  <text x="58" y="206" class="sm">over NAND</text>
+  <text x="58" y="224" class="sm">no button needed</text>
+  <text x="58" y="242" class="sm">NAND is not written</text>
 
   <path d="M240 185 L 280 185" class="edge"/>
 
   <rect x="285" y="110" width="200" height="150" rx="14" class="step"/>
   <text x="303" y="138" class="n">2 · U-BOOT</text>
   <text x="303" y="166" class="s">Offset 8 KiB</text>
-  <text x="303" y="188" class="sm">carrega do ext4:</text>
+  <text x="303" y="188" class="sm">loads from ext4:</text>
   <text x="303" y="206" class="sm">/boot/zImage</text>
   <text x="303" y="224" class="sm">/boot/sun5i-…dtb</text>
-  <text x="303" y="242" class="sm">bootz com root=/dev/mmcblk0p1</text>
+  <text x="303" y="242" class="sm">bootz with root=/dev/mmcblk0p1</text>
 
   <path d="M485 185 L 525 185" class="edge"/>
 
   <rect x="530" y="110" width="200" height="150" rx="14" class="step"/>
   <text x="548" y="138" class="n">3 · LINUX 6.12.4</text>
   <text x="548" y="166" class="s">Kernel + rootfs</text>
-  <text x="548" y="188" class="sm">firmware Wi-Fi embutido</text>
+  <text x="548" y="188" class="sm">built-in Wi-Fi firmware</text>
   <text x="548" y="206" class="sm">g_serial → ttyGS0</text>
-  <text x="548" y="224" class="sm">monta ext4 rw</text>
-  <text x="548" y="242" class="sm">executa /init</text>
+  <text x="548" y="224" class="sm">mounts ext4 rw</text>
+  <text x="548" y="242" class="sm">runs /init</text>
 
   <path d="M730 185 L 770 185" class="edge"/>
 
   <rect x="775" y="110" width="190" height="150" rx="14" class="step"/>
   <text x="793" y="138" class="n">4 · /INIT</text>
-  <text x="793" y="166" class="s">Rede e relógio</text>
-  <text x="793" y="188" class="sm">wpa_supplicant + IP fixo</text>
-  <text x="793" y="206" class="sm">SNTP antes do AdGuard</text>
+  <text x="793" y="166" class="s">Network and clock</text>
+  <text x="793" y="188" class="sm">wpa_supplicant + static IP</text>
+  <text x="793" y="206" class="sm">SNTP before AdGuard</text>
   <text x="793" y="224" class="sm">swapon /swapfile</text>
-  <text x="793" y="242" class="sm">serviços em background</text>
+  <text x="793" y="242" class="sm">services in background</text>
 
   <path d="M965 185 L 1005 185" class="edge"/>
 
   <rect x="1010" y="110" width="150" height="150" rx="14" class="hot"/>
-  <text x="1028" y="138" class="n">5 · SERVIÇOS</text>
-  <text x="1028" y="166" class="s">No ar</text>
+  <text x="1028" y="138" class="n">5 · SERVICES</text>
+  <text x="1028" y="166" class="s">Online</text>
   <text x="1028" y="188" class="sm">AdGuard :53/:3000</text>
   <text x="1028" y="206" class="sm">Portal :8082</text>
   <text x="1028" y="224" class="sm">WebDAV :8083</text>
@@ -70,8 +70,8 @@
 
   <!-- bottom notes -->
   <rect x="40" y="292" width="1120" height="102" rx="14" class="step"/>
-  <text x="62" y="320" class="s">Pontos de atenção</text>
-  <text x="62" y="344" class="sm">• O relógio não tem RTC: o SNTP roda antes do AdGuard para evitar que o relógio em 1970 apague as estatísticas.</text>
-  <text x="62" y="364" class="sm">• AdGuard leva ~25–40 s para o DNS :53 voltar após iniciar (carrega filtros do SD). GUI e Doom só sobem pelos botões do portal.</text>
-  <text x="62" y="384" class="sm">• Sem host USB conectado, o /init não escreve no console serial (evita travar o boot só na bateria).</text>
+  <text x="62" y="320" class="s">Points to note</text>
+  <text x="62" y="344" class="sm">• There is no RTC: SNTP runs before AdGuard so a 1970 clock does not wipe statistics.</text>
+  <text x="62" y="364" class="sm">• AdGuard takes ~25–40 s for DNS :53 to come back after starting (it loads filters from SD). GUI and Doom only start from portal buttons.</text>
+  <text x="62" y="384" class="sm">• With no USB host connected, /init does not write to the serial console (avoids blocking battery-only boots).</text>
 </svg>

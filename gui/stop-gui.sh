@@ -17,4 +17,4 @@ for p in xfsettingsd xfwm4 xfce4-panel xfdesktop Thunar thunar xfce4-terminal xf
   killall -9 "$p" 2>/dev/null
 done
 rm -rf /tmp/gui.lock /tmp/gui.pids
-echo "GUI XFCE parada"
+echo "XFCE desktop stopped"

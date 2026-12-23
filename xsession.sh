@@ -1,8 +1,8 @@
 #!/bin/zsh
-# Sessao X11 remota GNOME-like ultralight: painel xfce4 (menu+relogio) + xfce4-terminal no XQuartz :0
-# (sem WM X: usamos o quartz-wm do XQuartz, que cuida das janelas em modo rootless)
-# Uso: CYBOOK_HOST=<ip> [CYBOOK_PORT=22] [CYBOOK_KEY=~/.ssh/cybook_key] ./xsession.sh
-: "${CYBOOK_HOST:?defina CYBOOK_HOST com o IP ou hostname do Cybook}"
+# Ultralight GNOME-like remote X11 session: xfce4 panel (menu+clock) + xfce4-terminal in XQuartz :0
+# (no X WM: we use XQuartz quartz-wm, which handles windows in rootless mode)
+# Usage: CYBOOK_HOST=<ip> [CYBOOK_PORT=22] [CYBOOK_KEY=~/.ssh/cybook_key] ./xsession.sh
+: "${CYBOOK_HOST:?set CYBOOK_HOST to the Cybook IP or hostname}"
 CYBOOK_PORT="${CYBOOK_PORT:-22}"
 CYBOOK_KEY="${CYBOOK_KEY:-$HOME/.ssh/cybook_key}"
 export DISPLAY=:0

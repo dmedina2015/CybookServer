@@ -11,7 +11,7 @@ echo $! > /tmp/doom-http.pid
 sleep 1
 ip=$(ifconfig wlan0 2>/dev/null | awk '$1=="inet" && $2 ~ /^addr:/ {sub("addr:","",$2); print $2; exit}')
 if [ -z "$ip" ]; then
-  echo "ERRO: wlan0 sem IP; conecte o Wi-Fi primeiro"
+  echo "ERROR: wlan0 has no IP; connect Wi-Fi first"
   exit 1
 fi
-echo "Doom Web: http://$ip:8080  (abra no navegador; clique na tela p/ focar o teclado)"
+echo "Doom Web: http://$ip:8080  (open in a browser; click the screen to focus the keyboard)"
