@@ -35,6 +35,9 @@ jobs:
       - name: Build raw image (kernel + U-Boot + rootfs)
         run: sudo -E ./scripts/build-image.sh --output out/cybook-lev-sdcard.img --xz
 
+      - name: Fix output ownership
+        run: sudo chown -R "$(id -u):$(id -g)" out
+
       - name: Create checksum
         run: |
           cd out
