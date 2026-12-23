@@ -1,6 +1,6 @@
 # Cybook Muse / Saraiva Lev — Linux server on a microSD card
 
-[![Build SD card image](https://img.shields.io/github/actions/workflow/status/dmedina2015/CybookServer/release-image.yml?branch=main)](https://github.com/dmedina2015/CybookServer/actions/workflows/release-image.yml)
+[![Build SD card image](https://img.shields.io/github/actions/workflow/status/dmedina2015/CybookServer/release-image.yml?label=Build%20SD%20card%20image)](https://github.com/dmedina2015/CybookServer/actions/workflows/release-image.yml)
 [![Latest release](https://img.shields.io/github/v/release/dmedina2015/CybookServer?display_name=tag&sort=semver)](https://github.com/dmedina2015/CybookServer/releases/latest)
 ![Platform](https://img.shields.io/badge/platform-Alpine%20Linux%20armv7-0d597f)
 ![Kernel](https://img.shields.io/badge/kernel-Linux%206.12.4-0b5394)
