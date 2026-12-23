@@ -1,5 +1,11 @@
 # Cybook Muse / Saraiva Lev — Linux server on a microSD card
 
+[![Build SD card image](https://img.shields.io/github/actions/workflow/status/dmedina2015/CybookServer/release-image.yml?branch=main)](https://github.com/dmedina2015/CybookServer/actions/workflows/release-image.yml)
+[![Latest release](https://img.shields.io/github/v/release/dmedina2015/CybookServer?display_name=tag&sort=semver)](https://github.com/dmedina2015/CybookServer/releases/latest)
+![Platform](https://img.shields.io/badge/platform-Alpine%20Linux%20armv7-0d597f)
+![Kernel](https://img.shields.io/badge/kernel-Linux%206.12.4-0b5394)
+![Hardware](https://img.shields.io/badge/hardware-Cybook%20Muse%20%2F%20Saraiva%20Lev-2b6a4c)
+
 Turns the **Bookeen Cybook Muse (Saraiva Lev, CYBOY4S-SA)** e-reader into a persistent Linux server running from a **microSD card**, **without writing to or erasing the original NAND**. Remove the card and the device is a normal e-reader again.
 
 ![Health Dashboard portal](docs/img/portal-painel.png)
