@@ -10,6 +10,7 @@
 *.p12
 *.pfx
 /webdav-password.txt
+/portal-password.txt
 .env
 .env.*
 !.env.example

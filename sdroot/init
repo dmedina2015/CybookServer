@@ -81,6 +81,10 @@ for i in 1 2 3; do
 done
 date -u > /dev/kmsg
 
+# Periodic re-sync: no RTC, so fix drift or a failed boot sync.
+# Quiet mode does not log success lines (those are read as reboot events).
+(while true; do sleep 300; [ -x /root/sntp-sync.py ] && python3 /root/sntp-sync.py --quiet --once >/dev/null 2>&1; done) &
+
 # Tailscale (overlay VPN behind CGNAT, no port forwarding)
 # userspace-networking: kernel without netfilter/nftables; services exposed via tailscale serve --tcp
 mkdir -p /var/lib/tailscale /var/run/tailscale

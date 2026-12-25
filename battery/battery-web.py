@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
+import base64
 import calendar
 import fcntl
 import glob
+import hmac
 import http.server
 import json
 import os
@@ -29,6 +31,71 @@ HOSTNAME = socket.gethostname()
 PAGE_SIZE = os.sysconf("SC_PAGE_SIZE")
 CLK_TCK = os.sysconf("SC_CLK_TCK")
 FILE_DENY = ("/proc", "/sys", "/dev")
+CRITICAL_PREFIXES = ("/bin", "/boot", "/etc", "/lib", "/lib64", "/opt", "/sbin", "/usr", "/var")
+PORTAL_USER = "admin"
+PORTAL_PASSWORD_FILE = "/root/portal-password.txt"
+
+
+def _load_portal_password():
+    env_pw = os.environ.get("CYBOOK_PORTAL_PASSWORD", "").strip()
+    if env_pw:
+        return env_pw
+    try:
+        with open(PORTAL_PASSWORD_FILE, "r", errors="replace") as f:
+            pw = f.read().strip()
+            if pw:
+                return pw
+    except FileNotFoundError:
+        pass
+    pw = base64.urlsafe_b64encode(os.urandom(18)).decode().rstrip("=")
+    try:
+        fd = os.open(PORTAL_PASSWORD_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(pw + "\n")
+    except Exception:
+        pass
+    return pw
+
+
+PORTAL_PASSWORD = _load_portal_password()
+
+
+def _norm_portal_path(p):
+    if not p or "\x00" in str(p):
+        raise ValueError("invalid path")
+    return os.path.normpath(os.path.join("/", str(p)))
+
+
+def _is_deletable_path(p):
+    try:
+        n = _norm_portal_path(p)
+    except Exception:
+        return False
+    if n == "/" or os.path.dirname(n) == "/":
+        return False
+    for d in FILE_DENY + CRITICAL_PREFIXES:
+        if n == d or n.startswith(d + "/"):
+            return False
+    return True
+
+
+def _delete_path(raw, typed=None):
+    n = _norm_portal_path(raw)
+    if not _is_deletable_path(n):
+        raise PermissionError("protected path")
+    parent_real = os.path.realpath(os.path.dirname(n))
+    resolved = os.path.normpath(os.path.join(parent_real, os.path.basename(n)))
+    if not _is_deletable_path(resolved):
+        raise PermissionError("protected path")
+    st = os.lstat(n)
+    is_link = stat.S_ISLNK(st.st_mode)
+    is_dir = stat.S_ISDIR(st.st_mode) and not is_link
+    if is_dir and str(typed or "").strip() != os.path.basename(n):
+        raise ValueError("type the folder name to confirm")
+    if is_dir:
+        shutil.rmtree(n)
+    else:
+        os.remove(n)
 
 _lock = threading.Lock()
 _state = {
@@ -45,6 +112,8 @@ _speed_lock = threading.Lock()
 _speed_state = {"running": False, "result": None}
 _svc_lock = threading.Lock()
 _svc_busy = set()
+_status_cache_lock = threading.Lock()
+_status_cache = {"t": 0.0, "data": None}
 SERVICE_ACTIONS = {
     "adguard": ("start", "stop", "restart"),
     "portal": ("restart",),
@@ -705,12 +774,12 @@ def _services(tcp, udp):
         return port in tcp
     def ou(port):
         return port in udp or port in tcp
+    ag_ui = ot(3000)
+    ag_dns = ou(53)
     return [
         {"id": "adguard", "name": "AdGuard Home", "port": 3000, "proto": "http", "kind": "http",
-         "online": ot(3000), "desc": "DNS/DHCP, filters and dashboard (admin)", "hint": "",
-         "control": "adguard", "actions": ["start", "stop", "restart"]},
-        {"id": "dns", "name": "AdGuard DNS", "port": 53, "proto": "dns", "kind": "none",
-         "online": ou(53), "desc": "Network DNS (TCP/UDP 53)", "hint": "",
+         "online": ag_ui and ag_dns, "partial": ag_ui != ag_dns,
+         "desc": "DNS/DHCP :53 + filters/dashboard :3000", "hint": "",
          "control": "adguard", "actions": ["start", "stop", "restart"]},
         {"id": "portal", "name": "Health Dashboard", "port": 8082, "proto": "http", "kind": "http",
          "online": ot(8082), "desc": "This page (server monitor)", "hint": "",
@@ -1045,6 +1114,18 @@ def collect_status():
     }
 
 
+def collect_status_cached(ttl=0.8):
+    now = time.time()
+    with _status_cache_lock:
+        if _status_cache["data"] is not None and (now - _status_cache["t"]) < ttl:
+            return _status_cache["data"]
+    data = collect_status()
+    with _status_cache_lock:
+        _status_cache["t"] = time.time()
+        _status_cache["data"] = data
+    return data
+
+
 class ShellSession:
     def __init__(self):
         self.id = os.urandom(8).hex()
@@ -1174,7 +1255,7 @@ def _list_dir(path):
             size = 0
         entries.append({"name": name, "path": full, "type": typ, "size": size,
                         "mtime": int(st.st_mtime), "mode": stat.filemode(st.st_mode),
-                        "link": link})
+                        "link": link, "deletable": _is_deletable_path(full)})
     entries.sort(key=lambda e: (0 if e["type"] == "dir" else 1, e["name"].lower()))
     parent = os.path.dirname(rp)
     if rp == "/":
@@ -1202,6 +1283,7 @@ PAGE = r"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cybook - Health Dashboard</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='9' width='23' height='14' rx='3' fill='%2339c177'/%3E%3Crect x='27' y='13' width='3' height='6' rx='1' fill='%23cbd8e6'/%3E%3C/svg%3E">
 <style>
 :root{color-scheme:dark;--bg:#0c1117;--card:#151d26;--card2:#111821;--line:#243140;--tx:#e7eef6;--mut:#8ba0b6;--dim:#65798d;--ok:#39c177;--warn:#f1a53a;--bad:#e5484d;--acc:#4cc9f0}
 *{box-sizing:border-box}
@@ -1345,28 +1427,133 @@ canvas.chart{width:100%;height:190px;display:block;cursor:crosshair}
 .hist-ev-row .etitle{font-weight:600}
 .hist-ev-row .edetail{color:var(--mut)}
 .chart-tip{position:fixed;display:none;background:#0b131c;border:1px solid #30465a;border-radius:8px;padding:7px 9px;font-size:12px;color:var(--tx);pointer-events:none;z-index:200;box-shadow:0 6px 20px #0009;max-width:300px}
+/* ---------- Polish v2 ---------- */
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:6px}
+.big,.det,.kv,.num,td.num,.mtxt,.pill,.svc .hint{font-variant-numeric:tabular-nums}
+button.btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:28px;font-size:12.5px;line-height:1.2;white-space:nowrap}
+button.btn.small{min-height:26px;font-size:11.5px;padding:4px 9px}
+button.btn.primary{background:#1f5a3a;border-color:#2c7a50;color:#d9ffe9}
+button.btn.primary:hover{background:#256b45}
+button.btn.danger.solid{background:#5b1d20;border-color:#8a2c30;color:#ffd7d9}
+button.btn.danger.solid:hover{background:#6e2428}
+.iconbtn{padding:4px 9px;font-weight:700;letter-spacing:1px;line-height:1}
+.pill.warn{color:#ffd28a;border-color:#5a4320;background:#2c2111}
+.head-title{flex:1 1 260px;min-width:0}
+.head-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.svc .name.plain{color:var(--tx);cursor:default}
+.svc.busy{opacity:.72}
+.svc .btn:disabled{opacity:.45}
+.menu{position:fixed;z-index:260;min-width:185px;max-width:min(260px,calc(100vw - 16px));background:#0f1720;border:1px solid #30465a;border-radius:10px;padding:5px;box-shadow:0 14px 36px #000b;display:flex;flex-direction:column;gap:2px}
+.menu button,.menu a{background:transparent;border:0;color:var(--tx);text-align:left;padding:9px 10px;border-radius:7px;font-size:12.5px;cursor:pointer;text-decoration:none;display:flex;align-items:center;gap:8px;width:100%;font-family:inherit}
+.menu button:hover,.menu a:hover{background:#1b2b3a;text-decoration:none}
+.menu .danger{color:#ffb3b6}
+.menu .danger:hover{background:#3a1c1f}
+.menu .menu-note{color:var(--mut);font-size:11.5px;padding:7px 10px;line-height:1.35}
+.modal-back{position:fixed;inset:0;background:#000b;backdrop-filter:blur(2px);z-index:300;display:none;align-items:center;justify-content:center;padding:16px}
+.modal-back.show{display:flex}
+.modal{background:var(--card);border:1px solid var(--line);border-radius:14px;max-width:440px;width:100%;padding:18px;box-shadow:0 22px 55px #000d}
+.modal h3{margin:0 0 8px;font-size:16px;line-height:1.3}
+.modal .mbody{color:var(--mut);font-size:13px;line-height:1.5;white-space:pre-line;margin-bottom:12px;overflow-wrap:anywhere}
+.modal .mbody b{color:var(--tx)}
+.modal input{width:100%;margin:0 0 12px;font-size:13px;padding:8px 10px}
+.modal .mactions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.crumb{display:flex;gap:0;align-items:center;flex-wrap:wrap;margin:0 0 10px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:var(--mut)}
+.crumb button{background:transparent;border:0;color:var(--acc);cursor:pointer;padding:3px 2px;border-radius:5px;font:inherit}
+.crumb button:hover{background:#16222f;text-decoration:underline}
+.crumb .sep{color:var(--dim);padding:0 1px}
+.crumb .cur{color:var(--tx);padding:3px 2px}
+.state-legend{display:inline-flex;gap:8px;flex-wrap:wrap;align-items:center}
+.state-legend code{font-family:ui-monospace,Menlo,monospace;color:var(--tx);font-size:11px}
+.shellnote{color:var(--mut);font-size:11.5px;margin:-2px 0 8px;line-height:1.4}
+.shellnote b{color:#ffd28a;font-weight:600}
+.term{height:clamp(240px,46vh,380px)}
+.htopcard th[data-sort]{cursor:pointer;user-select:none}
+.htopcard th[aria-sort="descending"]::after{content:"▼";color:var(--acc);font-size:9px;margin-left:4px}
+.htopcard th[aria-sort="ascending"]::after{content:"▲";color:var(--acc);font-size:9px;margin-left:4px}
+#filescard.dragover{outline:2px dashed var(--acc);outline-offset:-6px}
+.filetable td.name{overflow-wrap:anywhere}
+.hist-ev-mark.cluster{border-radius:50%;transform:none;width:12px;height:12px;margin:-6px 0 0 -6px;display:flex;align-items:center;justify-content:center;font:700 8px/1 ui-monospace,monospace;color:#08111a;border:1px solid #ffffff77}
+.hist-ev-row{cursor:pointer;border-radius:6px}
+.hist-ev-row:hover{background:#152130}
+.hist-ev-row.selected{background:#182a3a;outline:1px solid #30465a}
+.hist-ev-row:focus-visible{background:#182a3a}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+canvas.chart{touch-action:pan-y}
+
+@media(max-width:1000px){
+  .col4,.col6,.col8{grid-column:span 6}
+  #services{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:900px){.hist-grid{grid-template-columns:1fr}}
+@media(max-width:700px){
+  .filetable,.filetable tbody{display:block;width:100%}
+  .filetable thead{display:none}
+  .filetable tr{display:grid;grid-template-columns:1fr 1fr;gap:3px 10px;border:1px solid var(--line);border-radius:10px;padding:9px 11px;margin-bottom:8px;background:var(--card2)}
+  .filetable td{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:1px;border:0;padding:2px 0;min-width:0;font-size:11px;overflow-wrap:anywhere;text-align:left}
+  .filetable td::before{content:attr(data-label);color:var(--mut);font-size:10px;text-transform:uppercase;letter-spacing:.5px;flex:0 0 auto}
+  .filetable td.name{grid-column:1/-1;display:block;font-size:12.5px;padding-bottom:4px;border-bottom:1px solid #1c2835;margin-bottom:2px}
+  .filetable td.name::before{display:block;margin-bottom:2px}
+  .filetable td.act{grid-column:1/-1;align-items:flex-end;border-top:1px solid #1c2835;padding-top:5px;margin-top:2px}
+  .filetable td.act::before{content:""}
+}
+@media(max-width:1024px){
+  .htopcard .tablewrap{overflow:visible}
+  .htopcard table,.htopcard tbody{display:block;width:100%}
+  .htopcard thead{display:none}
+  .htopcard tbody tr{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;border:1px solid #1b2a38;border-radius:10px;padding:9px 11px;margin-bottom:8px;background:#0a131b}
+  .htopcard td{display:flex;justify-content:space-between;align-items:center;gap:8px;border:0;padding:2px 0;white-space:normal;min-width:0}
+  .htopcard td::before{content:attr(data-label);color:#86a8b8;font-size:10px;letter-spacing:.5px;text-transform:uppercase;flex:0 0 auto}
+  .htopcard td.cmd{order:-1;grid-column:1/-1;display:block;white-space:normal;word-break:break-word;overflow-wrap:anywhere;max-width:none;font-size:11.5px;padding:0 0 4px;border-bottom:1px solid #101b25;margin-bottom:2px}
+  .htopcard td.cmd::before{display:block;margin-bottom:2px}
+  .htopcard td.act{grid-column:1/-1;justify-content:flex-end;padding-top:4px;border-top:1px solid #101b25;margin-top:2px}
+  .htopcard td.act::before{content:""}
+  .htopcard td .meter{width:110px;min-width:90px}
+}
+@media(max-width:620px){
+  .wrap{padding:14px 12px 36px}
+  .col4,.col6,.col8{grid-column:span 12}
+  #services{grid-template-columns:1fr}
+  header{gap:8px 10px;margin-bottom:12px}
+  header h1{font-size:18px}
+  .head-title{flex-basis:100%}
+  .head-actions{width:100%;justify-content:flex-start;gap:6px}
+  .head-actions .spacer{display:none}
+  button.btn{min-height:34px;font-size:12.5px}
+  button.btn.small{min-height:32px;font-size:12px;padding:5px 10px}
+  .tabs{flex-wrap:nowrap;overflow-x:auto;gap:2px;scrollbar-width:none;-webkit-overflow-scrolling:touch;padding-bottom:0}
+  .tabs::-webkit-scrollbar{display:none}
+  .tabbtn{flex:0 0 auto;padding:8px 8px;font-size:12px;white-space:nowrap}
+  .tools{gap:6px}
+  .filetools input.pathin{flex:1 1 100%;min-width:0}
+  .histfilters label{flex:1 1 100%;justify-content:space-between}
+  .histfilters input[type=datetime-local]{flex:1;min-width:0}
+  .term{height:clamp(220px,42vh,340px)}
+  .card{padding:13px 13px}
+  .card h2{flex-wrap:wrap;align-items:baseline;gap:2px 8px}
+  .svc{padding:10px}
+}
 </style></head><body>
 <div class="wrap">
 <header>
-  <div><h1>Cybook <span class="muted">·</span> Health Dashboard</h1>
+  <div class="head-title"><h1>Cybook <span class="muted">·</span> Health Dashboard</h1>
   <div class="sub"><span class="live" id="livedot"></span><span id="hostline">--</span></div></div>
-  <div class="spacer"></div>
-  <span class="pill" id="upd">--</span>
-  <button class="btn" id="btnPause">Pause</button>
-  <button class="btn" id="btnRefresh">Refresh</button>
-  <button class="btn warn" id="btnReboot" title="Safely stops AdGuard, flushes to SD and reboots">Reboot</button>
-  <button class="btn danger" id="btnShutdown" title="Safely stops AdGuard, flushes to SD and shuts down">Shut down</button>
+  <div class="head-actions">
+    <span class="pill" id="upd">--</span>
+    <button class="btn" id="btnPause">Pause</button>
+    <button class="btn" id="btnRefresh">Refresh</button>
+    <button class="btn" id="btnPower" aria-haspopup="menu" title="Power options">Power ▾</button>
+  </div>
 </header>
 
-<nav class="tabs" id="tabs">
-  <button class="tabbtn active" data-tab="dashboard">Dashboard</button>
-  <button class="tabbtn" data-tab="processes">Processes</button>
-  <button class="tabbtn" data-tab="shell">Shell</button>
-  <button class="tabbtn" data-tab="files">Files</button>
-  <button class="tabbtn" data-tab="history">History</button>
+<nav class="tabs" id="tabs" role="tablist" aria-label="Portal sections">
+  <button class="tabbtn active" id="tabbtn-dashboard" role="tab" aria-selected="true" aria-controls="tab-dashboard" data-tab="dashboard">Dashboard</button>
+  <button class="tabbtn" id="tabbtn-processes" role="tab" aria-selected="false" aria-controls="tab-processes" data-tab="processes">Processes</button>
+  <button class="tabbtn" id="tabbtn-shell" role="tab" aria-selected="false" aria-controls="tab-shell" data-tab="shell">Shell</button>
+  <button class="tabbtn" id="tabbtn-files" role="tab" aria-selected="false" aria-controls="tab-files" data-tab="files">Files</button>
+  <button class="tabbtn" id="tabbtn-history" role="tab" aria-selected="false" aria-controls="tab-history" data-tab="history">History</button>
 </nav>
 
-<div id="tab-dashboard" class="tabpanel active">
+<div id="tab-dashboard" class="tabpanel active" role="tabpanel" aria-labelledby="tabbtn-dashboard">
 <div class="grid">
   <section class="card col4">
     <h2>Battery</h2>
@@ -1455,20 +1642,24 @@ canvas.chart{width:100%;height:190px;display:block;cursor:crosshair}
 </div>
 </div>
 
-<div id="tab-processes" class="tabpanel">
-  <section class="card col12 htopcard">
+<div id="tab-processes" class="tabpanel" role="tabpanel" aria-labelledby="tabbtn-processes">
+  <section class="card col12 htopcard" id="proccard">
     <h2>Processes <span class="muted small" id="procsummary"></span></h2>
     <div class="tools">
-      <input type="search" id="filter" placeholder="Filter by name, user or PID...">
-      <span class="muted small">htop style · click a column header to sort · PID 1 and this dashboard are protected</span>
+      <input type="search" id="filter" placeholder="Filter by name, user or PID..." aria-label="Filter processes">
+      <span class="muted small">htop style · click, or focus and press Enter, on a column header to sort · PID 1 and this dashboard are protected</span>
+      <span class="state-legend muted small" aria-label="Process states">
+        <span><code class="st-R">R</code> running</span><span><code class="st-S">S</code> sleeping</span>
+        <span><code class="st-D">D</code> disk wait</span><span><code class="st-Z">Z</code> zombie</span><span><code class="st-T">T</code> stopped</span>
+      </span>
     </div>
-    <div style="overflow-x:auto">
+    <div class="tablewrap" style="overflow-x:auto">
       <table>
         <thead><tr>
-          <th data-sort="pid">PID</th><th data-sort="user">USER</th><th data-sort="nice">NI</th>
-          <th data-sort="virt">VIRT</th><th data-sort="rss">RES</th><th data-sort="state">S</th>
-          <th data-sort="cpu">CPU%</th><th data-sort="mem">MEM%</th><th data-sort="time">TIME+</th>
-          <th data-sort="cmd">COMMAND</th><th>Actions</th>
+          <th data-sort="pid" tabindex="0">PID</th><th data-sort="user" tabindex="0">USER</th><th data-sort="nice" tabindex="0">NI</th>
+          <th data-sort="virt" tabindex="0">VIRT</th><th data-sort="rss" tabindex="0">RES</th><th data-sort="state" tabindex="0">S</th>
+          <th data-sort="cpu" tabindex="0">CPU%</th><th data-sort="mem" tabindex="0">MEM%</th><th data-sort="time" tabindex="0">TIME+</th>
+          <th data-sort="cmd" tabindex="0">COMMAND</th><th>ACTIONS</th>
         </tr></thead>
         <tbody id="proctbody"></tbody>
       </table>
@@ -1476,29 +1667,32 @@ canvas.chart{width:100%;height:190px;display:block;cursor:crosshair}
   </section>
 </div>
 
-<div id="tab-shell" class="tabpanel">
+<div id="tab-shell" class="tabpanel" role="tabpanel" aria-labelledby="tabbtn-shell">
   <section class="card col12" id="shellcard">
     <h2>Virtual shell <span class="muted small" id="shellstatus"></span></h2>
+    <div class="shellnote">Runs as <b>root</b> on the Cybook. The session opens on demand and closes automatically after 15 min idle (max 5 sessions).</div>
     <div class="shellbar">
+      <button class="btn small primary" id="btnShellConnect">Connect</button>
       <button class="btn small" id="btnShellCtrlC">Ctrl+C</button>
       <button class="btn small" id="btnShellClear">Clear</button>
-      <button class="btn small" id="btnShellClose">Close</button>
+      <button class="btn small danger" id="btnShellClose">Close</button>
     </div>
-    <pre id="shellout" class="term"></pre>
+    <pre id="shellout" class="term" aria-label="Shell output"></pre>
     <form id="shellform" class="shellform" autocomplete="off">
-      <span class="prompt">$</span>
-      <input id="shellinput" type="text" autocomplete="off" spellcheck="false" placeholder="Type a command and press Enter (root)">
+      <span class="prompt">#</span>
+      <input id="shellinput" type="text" autocomplete="off" spellcheck="false" placeholder="Command (root shell)" aria-label="Shell command">
     </form>
   </section>
 
 </div>
 
-<div id="tab-files" class="tabpanel">
+<div id="tab-files" class="tabpanel" role="tabpanel" aria-labelledby="tabbtn-files">
   <section class="card col12" id="filescard">
     <h2>Files <span class="muted small" id="filesinfo"></span></h2>
+    <nav id="filescrumb" class="crumb" aria-label="Current path"></nav>
     <div class="tools filetools">
       <button class="btn small" id="btnFilesUp">↑ Up</button>
-      <input type="text" id="filespath" class="pathin" spellcheck="false" placeholder="/">
+      <input type="text" id="filespath" class="pathin" spellcheck="false" placeholder="/" aria-label="Path">
       <button class="btn small" id="btnFilesGo">Go</button>
       <button class="btn small" id="btnFilesRefresh">Refresh</button>
       <button class="btn small" id="btnFilesMkdir">New folder</button>
@@ -1506,7 +1700,7 @@ canvas.chart{width:100%;height:190px;display:block;cursor:crosshair}
       <input type="file" id="filesup" multiple style="display:none">
       <span class="muted small" id="filesstatus"></span>
     </div>
-    <div style="overflow-x:auto">
+    <div class="tablewrap" style="overflow-x:auto">
       <table class="filetable">
         <thead><tr><th>Name</th><th>Size</th><th>Modified</th><th>Permissions</th><th>Actions</th></tr></thead>
         <tbody id="filestbody"></tbody>
@@ -1515,7 +1709,7 @@ canvas.chart{width:100%;height:190px;display:block;cursor:crosshair}
   </section>
 </div>
 
-<div id="tab-history" class="tabpanel">
+<div id="tab-history" class="tabpanel" role="tabpanel" aria-labelledby="tabbtn-history">
   <section class="card col12">
     <h2>History <span class="muted small" id="histmeta"></span></h2>
     <div class="tools histfilters">
@@ -1524,6 +1718,7 @@ canvas.chart{width:100%;height:190px;display:block;cursor:crosshair}
       <button class="btn small" id="btnHistApply">Apply filter</button>
       <button class="btn small" id="btnHistReset">Full range</button>
       <button class="btn small" id="btnHistReload">Reload data</button>
+      <button class="btn small" id="btnHistCsv">Export CSV</button>
       <span class="muted small" id="histstatus"></span>
     </div>
     <div id="histLoading" class="histloading">
@@ -1567,13 +1762,121 @@ canvas.chart{width:100%;height:190px;display:block;cursor:crosshair}
 <div id="histTip" class="chart-tip"></div>
 </div>
 <div id="toast"></div>
+<div id="modalBack" class="modal-back" role="dialog" aria-modal="true" aria-labelledby="modalTitle" aria-hidden="true">
+  <div class="modal">
+    <h3 id="modalTitle"></h3>
+    <div id="modalBody" class="mbody"></div>
+    <input id="modalInput" type="text" autocomplete="off" spellcheck="false" style="display:none">
+    <div class="mactions">
+      <button class="btn" id="modalCancel" type="button">Cancel</button>
+      <button class="btn primary" id="modalOk" type="button">Confirm</button>
+    </div>
+  </div>
+</div>
 <script>
 const byId = id => document.getElementById(id);
+const REFRESH_MS = (()=>{ const v=Number(new URLSearchParams(location.search).get("refresh")); return Number.isFinite(v)&&v>=1&&v<=60 ? Math.round(v*1000) : 4000; })();
 let paused = false;
 let loading = false;
 let lastData = null;
 let sortKey = "cpu", sortDir = -1;
 const procRows = new Map();
+const svcEls = new Map();
+let svcBusy = new Set();
+let openMenuEl = null;
+let procHover = false;
+let procFocus = false;
+let histSelectedEvent = null;
+
+function escHtml(v){ return String(v==null?"":v).replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c])); }
+function postHeaders(json){
+  return json ? {"Content-Type":"application/json","X-Requested-With":"cybook-portal"} : {"X-Requested-With":"cybook-portal"};
+}
+function apiPost(path, body){
+  const hasBody = body !== undefined && body !== null;
+  return fetch(path,{method:"POST",headers:postHeaders(hasBody),body:hasBody?JSON.stringify(body):undefined});
+}
+function fmtClock(ts){ return new Date(ts*1000).toLocaleTimeString(); }
+
+// ---------- Floating menu ----------
+function closeMenu(){
+  if(openMenuEl){ openMenuEl.remove(); openMenuEl=null; }
+}
+function showMenu(anchor, items){
+  closeMenu();
+  const m=document.createElement("div"); m.className="menu"; m.setAttribute("role","menu");
+  for(const it of items){
+    if(it.sep){ const sp=document.createElement("div"); sp.style.cssText="height:1px;background:var(--line);margin:4px 2px"; m.appendChild(sp); continue; }
+    if(it.note){ const nt=document.createElement("div"); nt.className="menu-note"; nt.textContent=it.note; m.appendChild(nt); continue; }
+    if(it.href){
+      const a=document.createElement("a"); a.href=it.href; a.textContent=it.label; a.setAttribute("role","menuitem");
+      if(it.download) a.setAttribute("download","");
+      if(it.target) a.target=it.target, a.rel="noopener";
+      a.onclick=()=>{ closeMenu(); };
+      m.appendChild(a); continue;
+    }
+    const b=document.createElement("button"); b.type="button"; b.textContent=it.label; b.setAttribute("role","menuitem");
+    if(it.danger) b.className="danger";
+    b.onclick=()=>{ closeMenu(); it.onClick(); };
+    m.appendChild(b);
+  }
+  document.body.appendChild(m);
+  const r=anchor.getBoundingClientRect();
+  const mw=m.offsetWidth, mh=m.offsetHeight;
+  let left=Math.max(8, Math.min(innerWidth-mw-8, r.right-mw));
+  let top=r.bottom+6;
+  if(top+mh>innerHeight-8) top=Math.max(8, r.top-mh-6);
+  m.style.left=left+"px"; m.style.top=top+"px";
+  openMenuEl=m;
+  const first=m.querySelector("button,a"); if(first) first.focus();
+}
+document.addEventListener("pointerdown", e=>{
+  if(openMenuEl && !openMenuEl.contains(e.target) && !(e.target.closest && e.target.closest("[data-menu-trigger]"))) closeMenu();
+}, true);
+window.addEventListener("resize", closeMenu);
+window.addEventListener("scroll", closeMenu, true);
+
+// ---------- Modal dialogs ----------
+function uiDialog(opts){
+  return new Promise(resolve=>{
+    const back=byId("modalBack"), title=byId("modalTitle"), body=byId("modalBody"),
+          input=byId("modalInput"), ok=byId("modalOk"), cancel=byId("modalCancel");
+    title.textContent = opts.title || "Confirm";
+    body.innerHTML = opts.html || "";
+    const needInput = !!(opts.prompt || opts.requireText || opts.input);
+    input.style.display = needInput ? "block" : "none";
+    input.value = "";
+    input.placeholder = opts.placeholder || "";
+    ok.textContent = opts.okLabel || "Confirm";
+    ok.className = "btn " + (opts.danger ? "danger solid" : "primary");
+    cancel.textContent = opts.cancelLabel || "Cancel";
+    let done=false;
+    const validate=()=>{
+      if(opts.requireText) ok.disabled = input.value.trim() !== opts.requireText;
+      else ok.disabled = false;
+    };
+    validate();
+    const cleanup=()=>{
+      back.classList.remove("show"); back.setAttribute("aria-hidden","true");
+      ok.onclick=null; cancel.onclick=null; input.oninput=null; input.onkeydown=null; back.onpointerdown=null; back.onkeydown=null;
+    };
+    const finish=(v)=>{ if(done) return; done=true; cleanup(); resolve(v); };
+    ok.onclick=()=>{ if(ok.disabled) return; finish(opts.prompt ? (input.value.trim() || null) : true); };
+    cancel.onclick=()=>finish(null);
+    input.oninput=validate;
+    input.onkeydown=(e)=>{
+      if(e.key==="Enter"){ e.preventDefault(); if(!ok.disabled) ok.click(); }
+    };
+    back.onkeydown=(e)=>{ if(e.key==="Escape"){ e.preventDefault(); finish(null); } };
+    back.onpointerdown=(e)=>{ if(e.target===back) finish(null); };
+    back.classList.add("show"); back.setAttribute("aria-hidden","false");
+    setTimeout(()=>{ if(needInput) input.focus(); else ok.focus(); }, 30);
+  });
+}
+function uiConfirm(html, opts){ return uiDialog(Object.assign({html:html||""}, opts||{})).then(v=>v!==null && v!==false); }
+function uiPrompt(title, body, placeholder, okLabel){
+  return uiDialog({title:title, html:body||"", prompt:true, placeholder:placeholder||"", okLabel:okLabel||"Create"});
+}
 
 function fmtMB(v){ if(v>=1024) return (v/1024).toFixed(2)+" GB"; return Math.round(v)+" MB"; }
 function colorFor(pct, invert){
@@ -1599,7 +1902,8 @@ function fmtDate(ts){ return new Date(ts*1000).toLocaleString(); }
 function render(d){
   lastData = d;
   byId("hostline").textContent = d.hostname + " · " + d.kernel + " · " + d.machine;
-  byId("upd").textContent = "Updated " + d.now;
+  byId("upd").textContent = "Updated " + fmtClock(d.time);
+  byId("upd").title = fmtDate(d.time) + " · auto-refresh every " + Math.round(REFRESH_MS/1000) + " s";
   const b = d.battery || {};
   if(b.error){
     byId("battpct").textContent="--"; byId("battstatus").textContent="error: "+b.error; byId("bolt").textContent="";
@@ -1626,6 +1930,8 @@ function render(d){
   byId("cpumodel").textContent = c.model || "--";
   byId("loadavg").textContent = d.load.map(x=>x.toFixed(2)).join("  ");
   byId("cputemp").textContent = c.temp_c!=null ? ("Temp "+c.temp_c.toFixed(1)+" °C") : "Temp —";
+  byId("cputemp").style.color = c.temp_c>=70 ? "var(--bad)" : c.temp_c>=60 ? "var(--warn)" : "";
+  byId("cputemp").title = c.temp_c>=60 ? "High temperature" : "";
   byId("cpufreq").textContent = c.freq_mhz ? (c.freq_mhz+" MHz") : "—";
   byId("cpuinfo2").textContent = (c.cores||1)+" core"+(c.cores>1?"s":"");
   const m = d.memory;
@@ -1656,10 +1962,10 @@ function render(d){
   byId("netssid").textContent = n.ssid || "—";
   if(n.freq_mhz){
     const f = Number(n.freq_mhz);
-    let ch = "";
-    if(f >= 2412 && f <= 2484) ch = " (channel " + (f===2484 ? 14 : (f-2407)/5) + ")";
-    else if(f >= 5000) ch = " (channel " + (f-5000)/5 + ")";
-    byId("netfreq").textContent = n.freq_mhz + " MHz" + ch;
+    let ch = null;
+    if(f >= 2412 && f <= 2484) ch = (f===2484 ? 14 : (f-2407)/5);
+    else if(f >= 5000) ch = (f-5000)/5;
+    byId("netfreq").textContent = (ch!=null ? "Ch "+ch+" · " : "") + Math.round(f) + " MHz";
   } else byId("netfreq").textContent = "—";
   if(n.signal_dbm!=null){
     const q = n.quality!=null ? " ("+Math.round(n.quality)+"%)" : "";
@@ -1667,53 +1973,105 @@ function render(d){
   } else byId("signal").textContent="—";
   byId("rxrate").textContent = n.rx_bitrate || "—";
   byId("txrate").textContent = n.tx_bitrate || "—";
-  byId("nowtime").textContent = new Date(d.time*1000).toLocaleString();
+  byId("nowtime").textContent = fmtDate(d.time);
   const svcList = d.services || [];
   const svcOnline = svcList.filter(s=>s.online).length;
   byId("sysservices").textContent = svcOnline + " of " + svcList.length + " online";
-  byId("sysprocs").textContent = (d.process_count||0) + " (" + (d.running||0) + " running)";
+  byId("sysprocs").textContent = (d.process_count||0) + " total · " + (d.running||0) + " running now";
   renderSpeed(d.speedtest || null);
   const svcHost = location.hostname || "127.0.0.1";
-  const box = byId("services"); box.innerHTML="";
-  for(const s of d.services){
-    const row=document.createElement("div"); row.className="svc";
-    const dot=document.createElement("span"); dot.className="dot"+(s.online?" ok":"");
-    const info=document.createElement("div"); info.style.minWidth="0"; info.style.flex="1";
-    const line=document.createElement("div");
-    let url=null;
+  renderServices(d.services || [], svcHost);
+  updateProcesses(d);
+}
+
+function servicePill(s){
+  if(s.id==="adguard"){
+    if(s.online) return {text:"online :53/:3000", cls:"ok"};
+    if(s.partial) return {text:"degraded", cls:"warn"};
+    return {text:"stopped", cls:"off"};
+  }
+  const label = s.proto==="dns" ? "online :53" :
+                s.proto==="vpn" ? "online" :
+                ("online :"+s.port);
+  return s.online ? {text:label, cls:"ok"} : {text:"stopped", cls:"off"};
+}
+
+function renderServices(list, svcHost){
+  const box = byId("services");
+  const ids = new Set();
+  for(const s of list){
+    ids.add(s.id);
+    let row = svcEls.get(s.id);
+    if(!row){
+      row = document.createElement("div"); row.className="svc";
+      const dot = document.createElement("span"); dot.className="dot";
+      const info = document.createElement("div"); info.style.minWidth="0"; info.style.flex="1";
+      const line = document.createElement("div");
+      const name = document.createElement("a"); name.className="name";
+      const pill = document.createElement("span"); pill.className="pill"; pill.style.marginLeft="8px";
+      line.appendChild(name); line.appendChild(pill);
+      const desc = document.createElement("div"); desc.className="desc";
+      const hint = document.createElement("div"); hint.className="hint"; hint.style.display="none";
+      const actions = document.createElement("div"); actions.className="svc-actions";
+      info.appendChild(line); info.appendChild(desc); info.appendChild(hint); info.appendChild(actions);
+      row.appendChild(dot); row.appendChild(info);
+      row._refs = {dot, name, pill, desc, hint, actions, actionsSig:"", buttons:[]};
+      svcEls.set(s.id, row);
+      box.appendChild(row);
+    }
+    const r = row._refs;
+    let url = null;
     if(s.online){
       if(s.kind==="http") url="http://"+svcHost+":"+s.port;
       else if(s.kind==="vnc") url="vnc://"+svcHost+":"+s.port;
       else if(s.kind==="ssh") url="ssh://root@"+svcHost;
     }
+    r.name.textContent = s.name;
     if(url){
-      const a=document.createElement("a"); a.href=url; a.target="_blank"; a.rel="noopener"; a.textContent=s.name; a.className="name"; line.appendChild(a);
+      r.name.href = url; r.name.target = "_blank"; r.name.rel = "noopener"; r.name.classList.remove("plain");
     } else {
-      const sp=document.createElement("span"); sp.textContent=s.name; sp.className="name"; line.appendChild(sp);
+      r.name.removeAttribute("href"); r.name.removeAttribute("target"); r.name.removeAttribute("rel"); r.name.classList.add("plain");
     }
-    const pill=document.createElement("span"); pill.className="pill "+(s.online?"ok":"off"); pill.style.marginLeft="8px";
-    pill.textContent = s.proto==="dns" ? (s.online?"online :53":"offline") :
-                       s.proto==="vpn" ? (s.online?"online":"stopped") :
-                       (s.online ? ("online :"+s.port) : "stopped");
-    line.appendChild(pill);
-    info.appendChild(line);
-    const desc=document.createElement("div"); desc.className="desc"; desc.textContent=s.desc; info.appendChild(desc);
-    if(!s.online && s.hint){ const h=document.createElement("div"); h.className="hint"; h.textContent=s.hint; info.appendChild(h); }
-    if(s.control && s.actions && s.actions.length){
-      const bar=document.createElement("div"); bar.className="svc-actions";
+    r.dot.className = "dot" + (s.online ? " ok" : "");
+    const pv = servicePill(s);
+    r.pill.textContent = pv.text;
+    r.pill.className = "pill " + pv.cls;
+    r.desc.textContent = s.desc || "";
+    if(!s.online && s.hint){
+      r.hint.textContent = s.hint; r.hint.style.display = "";
+    } else {
+      r.hint.style.display = "none"; r.hint.textContent = "";
+    }
+    const all = (s.control && s.actions) ? s.actions.slice() : [];
+    const acts = s.online ? all.filter(a=>a!=="start") : all.filter(a=>a==="start");
+    const sig = (s.control||"") + "|" + acts.join(",");
+    if(sig !== r.actionsSig){
+      r.actionsSig = sig;
+      r.actions.innerHTML = "";
+      r.buttons = [];
       const labels={start:"Start", stop:"Stop", restart:"Restart"};
-      for(const act of s.actions){
+      for(const act of acts){
         const b=document.createElement("button");
+        b.type="button";
         b.className="btn small"+(act==="stop"?" danger":act==="restart"?" warn":"");
         b.textContent=labels[act]||act;
+        b.dataset.act=act;
         b.onclick=()=>svcAction(s.control, act, s.name);
-        bar.appendChild(b);
+        r.actions.appendChild(b); r.buttons.push(b);
       }
-      info.appendChild(bar);
     }
-    row.appendChild(dot); row.appendChild(info); box.appendChild(row);
+    const busy = svcBusy.has(s.control);
+    row.classList.toggle("busy", busy);
+    for(const b of r.buttons) b.disabled = busy;
   }
-  updateProcesses(d);
+  for(const [id,row] of Array.from(svcEls.entries())){
+    if(!ids.has(id)){ row.remove(); svcEls.delete(id); }
+  }
+  // keep fixed service order without moving nodes every tick
+  const desired = list.map(s=>svcEls.get(s.id)).filter(Boolean);
+  if(desired.some((el,i)=>box.children[i] !== el)){
+    for(const el of desired) box.appendChild(el);
+  }
 }
 
 function procSort(a,b){
@@ -1736,24 +2094,26 @@ function procSort(a,b){
   return a.pid-b.pid;
 }
 
+const STATE_NAMES={R:"running",S:"sleeping",D:"disk wait",Z:"zombie",T:"stopped",t:"tracing stop",I:"idle",X:"dead"};
+
 function makeProcRow(p){
   const tr=document.createElement("tr");
   tr.dataset.pid=p.pid;
   const c={};
-  function addTd(key, cls){
-    const td=document.createElement("td"); if(cls) td.className=cls; tr.appendChild(td); c[key]=td; return td;
+  function addTd(key, cls, label){
+    const td=document.createElement("td"); if(cls) td.className=cls; td.dataset.label=label; tr.appendChild(td); c[key]=td; return td;
   }
-  addTd("pid","num");
-  addTd("user","num");
-  addTd("nice","num");
-  addTd("virt","num");
-  addTd("rss","num");
-  addTd("state","num");
-  c.cpuTd=addTd("cpu","num");
-  c.memTd=addTd("mem","num");
-  addTd("time","num");
-  addTd("cmd","cmd");
-  c.act=addTd("act","num");
+  addTd("pid","num","PID");
+  addTd("user","num","USER");
+  addTd("nice","num","NI");
+  addTd("virt","num","VIRT");
+  addTd("rss","num","RES");
+  addTd("state","num","STATE");
+  c.cpuTd=addTd("cpu","num","CPU%");
+  c.memTd=addTd("mem","num","MEM%");
+  addTd("time","num","TIME+");
+  addTd("cmd","cmd","COMMAND");
+  c.act=addTd("act","num act","ACTIONS");
   c.cpuBox=document.createElement("div"); c.cpuBox.className="meter";
   c.cpuFill=document.createElement("i"); c.cpuFill.className="mfill";
   c.cpuTxt=document.createElement("span"); c.cpuTxt.className="mtxt";
@@ -1765,12 +2125,34 @@ function makeProcRow(p){
   if(p.protected){
     const sp=document.createElement("span"); sp.className="muted small"; sp.textContent="protected"; c.act.appendChild(sp);
   } else {
-    const b1=document.createElement("button"); b1.className="btn small danger"; b1.textContent="TERM"; b1.dataset.sig="15";
-    const b2=document.createElement("button"); b2.className="btn small danger"; b2.textContent="KILL -9"; b2.dataset.sig="9"; b2.style.marginLeft="4px";
-    c.act.appendChild(b1); c.act.appendChild(b2);
+    const b=document.createElement("button"); b.type="button"; b.className="btn small iconbtn";
+    b.textContent="⋯"; b.title="Process actions"; b.setAttribute("aria-label","Actions for PID "+p.pid);
+    b.dataset.procmenu="1"; c.act.appendChild(b);
   }
   tr._cells=c;
   return tr;
+}
+
+function fillProcRow(tr, p){
+  tr.dataset.cmd = p.cmd;
+  const c = tr._cells;
+  c.pid.textContent = p.pid;
+  c.user.textContent = p.user;
+  c.nice.textContent = p.nice;
+  c.virt.textContent = fmtMB(p.virt_mb);
+  c.rss.textContent = fmtMB(p.rss_mb);
+  c.state.textContent = p.state;
+  c.state.className = "num st-"+p.state;
+  c.state.title = STATE_NAMES[p.state] || p.state;
+  c.time.textContent = p.time;
+  c.cmd.textContent = p.cmd;
+  c.cmd.title = p.cmd;
+  c.cpuFill.style.width = Math.max(0, Math.min(100, p.cpu))+"%";
+  c.cpuFill.style.background = p.cpu >= 50 ? "rgba(229,72,77,.55)" : p.cpu >= 20 ? "rgba(241,165,58,.55)" : "rgba(76,201,240,.4)";
+  c.cpuTxt.textContent = p.cpu.toFixed(1)+"%";
+  c.memFill.style.width = Math.max(0, Math.min(100, p.mem_pct))+"%";
+  c.memFill.style.background = "rgba(57,193,119,.45)";
+  c.memTxt.textContent = p.mem_pct.toFixed(1)+"%";
 }
 
 function updateProcesses(d){
@@ -1782,55 +2164,86 @@ function updateProcesses(d){
     if(!present.has(pid)){ tr.remove(); procRows.delete(pid); }
   }
   const selected = procs.filter(p => !q || String(p.pid)===q || p.cmd.toLowerCase().includes(q) || p.user.toLowerCase().includes(q));
-  selected.sort(procSort);
+  const desiredMap = new Map(selected.map(p=>[p.pid,p]));
+  const desiredIds = new Set(desiredMap.keys());
   const tbody = byId("proctbody");
-  while(tbody.firstChild) tbody.removeChild(tbody.firstChild);
-  for(const p of selected){
+  const frozen = procHover || procFocus || !!openMenuEl || byId("modalBack").classList.contains("show");
+  function rowFor(p){
     let tr = procRows.get(p.pid);
     if(!tr){ tr = makeProcRow(p); procRows.set(p.pid, tr); }
-    tr.dataset.cmd = p.cmd;
-    const c = tr._cells;
-    c.pid.textContent = p.pid;
-    c.user.textContent = p.user;
-    c.nice.textContent = p.nice;
-    c.virt.textContent = fmtMB(p.virt_mb);
-    c.rss.textContent = fmtMB(p.rss_mb);
-    c.state.textContent = p.state;
-    c.state.className = "num st-"+p.state;
-    c.time.textContent = p.time;
-    c.cmd.textContent = p.cmd;
-    c.cmd.title = p.cmd;
-    c.cpuFill.style.width = Math.max(0, Math.min(100, p.cpu))+"%";
-    c.cpuFill.style.background = p.cpu >= 50 ? "rgba(229,72,77,.55)" : p.cpu >= 20 ? "rgba(241,165,58,.55)" : "rgba(76,201,240,.4)";
-    c.cpuTxt.textContent = p.cpu.toFixed(1)+"%";
-    c.memFill.style.width = Math.max(0, Math.min(100, p.mem_pct))+"%";
-    c.memFill.style.background = "rgba(57,193,119,.45)";
-    c.memTxt.textContent = p.mem_pct.toFixed(1)+"%";
-    tbody.appendChild(tr);
+    fillProcRow(tr, p);
+    return tr;
   }
-  byId("procsummary").textContent = "· "+selected.length+" of "+procs.length+" processes · "+d.running+" running · sorted by "+sortKey+(sortDir<0?" ↓":" ↑");
+  if(frozen){
+    for(const tr of Array.from(tbody.children)){
+      const pid = Number(tr.dataset.pid);
+      const p = desiredMap.get(pid);
+      if(!p){ tr.remove(); continue; }
+      fillProcRow(tr, p);
+    }
+    const inDom = new Set(Array.from(tbody.children).map(tr=>Number(tr.dataset.pid)));
+    for(const p of selected){
+      if(!inDom.has(p.pid)) tbody.appendChild(rowFor(p));
+    }
+  } else {
+    selected.sort(procSort);
+    for(const tr of Array.from(tbody.children)){
+      if(!desiredIds.has(Number(tr.dataset.pid))) tr.remove();
+    }
+    for(const p of selected) tbody.appendChild(rowFor(p));
+  }
+  document.querySelectorAll("th[data-sort]").forEach(th=>{
+    if(th.dataset.sort === sortKey) th.setAttribute("aria-sort", sortDir<0 ? "descending" : "ascending");
+    else th.removeAttribute("aria-sort");
+  });
+  byId("procsummary").textContent = "· "+selected.length+" of "+procs.length+" processes · "+(d.running||0)+" running now · sorted by "+sortKey+(sortDir<0?" ↓":" ↑");
 }
 
+(function(){
+  const tbody=byId("proctbody");
+  tbody.addEventListener("pointerenter", e=>{ if(e.pointerType==="mouse") procHover=true; });
+  tbody.addEventListener("pointerleave", e=>{ if(e.pointerType==="mouse") procHover=false; });
+  tbody.addEventListener("focusin", ()=>{ procFocus=true; });
+  tbody.addEventListener("focusout", e=>{ if(!tbody.contains(e.relatedTarget)) procFocus=false; });
+})();
+
 byId("proctbody").addEventListener("click", ev => {
-  const btn = ev.target.closest("button[data-sig]");
+  const btn = ev.target.closest("button[data-procmenu]");
   if(!btn) return;
   const tr = btn.closest("tr");
-  killPid(Number(tr.dataset.pid), Number(btn.dataset.sig), tr.dataset.cmd || "");
+  const pid = Number(tr.dataset.pid), cmd = tr.dataset.cmd || "";
+  showMenu(btn, [
+    {label:"Terminate (SIGTERM)", onClick:()=>killPid(pid, 15, cmd)},
+    {sep:true},
+    {label:"Force kill (SIGKILL)", danger:true, onClick:()=>killPid(pid, 9, cmd)}
+  ]);
 });
 
+function applySort(k){
+  if(sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = -1; }
+  if(lastData) updateProcesses(lastData);
+}
 document.querySelectorAll("th[data-sort]").forEach(th => {
-  th.addEventListener("click", () => {
-    const k = th.dataset.sort;
-    if(sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = -1; }
-    if(lastData) updateProcesses(lastData);
+  th.addEventListener("click", ()=>applySort(th.dataset.sort));
+  th.addEventListener("keydown", e=>{
+    if(e.key==="Enter" || e.key===" "){ e.preventDefault(); applySort(th.dataset.sort); }
   });
 });
 
 async function killPid(pid, sig, cmd){
-  const label = sig===9 ? "SIGKILL (force)" : "SIGTERM (terminate)";
-  if(!confirm("Send "+label+" to PID "+pid+"? Process: "+cmd)) return;
+  const isKill = sig===9;
+  const label = isKill ? "SIGKILL (force)" : "SIGTERM (terminate)";
+  const ok = await uiConfirm(
+    "<b>"+label+"</b> to PID <b>"+pid+"</b><br><span style='font-family:ui-monospace,monospace;font-size:11.5px'>"+escHtml(cmd)+"</span>"+
+    (isKill ? "<br><br>This signal cannot be caught or ignored and may lose unsaved data.<br><br>Type <b>KILL</b> below to confirm." : ""),
+    {title: isKill ? "Force kill process" : "Terminate process", danger:true,
+     okLabel: isKill ? "Send SIGKILL" : "Send SIGTERM",
+     requireText: isKill ? "KILL" : null,
+     placeholder: isKill ? "Type KILL to confirm" : ""}
+  );
+  if(!ok) return;
   try{
-    const r=await fetch("/api/kill",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pid:pid,signal:sig})});
+    const r=await apiPost("/api/kill",{pid:pid,signal:sig});
     const j=await r.json().catch(()=>({}));
     if(r.ok && j.ok){ toast("Signal "+sig+" sent to PID "+pid, true); refresh(); }
     else toast("Error: "+(j.error||("HTTP "+r.status)), false);
@@ -1838,7 +2251,7 @@ async function killPid(pid, sig, cmd){
 }
 
 // ---------- Shell ----------
-let shellSid=null, shellOff=0, shellTimer=null, shellHist=[], shellHIdx=-1;
+let shellSid=null, shellOff=0, shellTimer=null, shellHist=[], shellHIdx=-1, shellOpening=false;
 function stripAnsi(s){
   return s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g,"").replace(/\r\n/g,"\n").replace(/\r/g,"\n");
 }
@@ -1848,54 +2261,80 @@ function appendShell(text){
   if(out.textContent.length > 150000) out.textContent = out.textContent.slice(-120000);
   out.scrollTop = out.scrollHeight;
 }
+function syncShellButtons(){
+  const connected = !!shellSid;
+  const btnC = byId("btnShellConnect");
+  btnC.disabled = connected || shellOpening;
+  btnC.textContent = shellOpening ? "Connecting…" : (connected ? "Connected" : "Connect");
+  byId("btnShellClose").disabled = !connected;
+  byId("btnShellCtrlC").disabled = !connected;
+}
+function shellSetStatus(msg){ byId("shellstatus").textContent = msg; }
 async function shellOpen(){
-  if(shellSid){ byId("shellinput").focus(); return; }
+  if(shellSid){ byId("shellinput").focus(); return true; }
+  if(shellOpening) return false;
+  shellOpening=true; syncShellButtons(); shellSetStatus("connecting...");
   try{
-    const r=await fetch("/api/shell/open",{method:"POST"});
+    const r=await apiPost("/api/shell/open");
     const j=await r.json();
     if(!r.ok) throw new Error(j.error||("HTTP "+r.status));
-    shellSid=j.id; shellOff=0;
+    shellSid=j.id; shellOff=0; shellOpening=false;
     byId("shellout").textContent="";
-    byId("shellstatus").textContent="connected · session "+shellSid.slice(0,6);
+    shellSetStatus("connected · session "+shellSid.slice(0,6));
+    syncShellButtons();
     byId("shellinput").focus();
     shellPoll();
-  }catch(e){ byId("shellstatus").textContent="error: "+e.message; }
+    return true;
+  }catch(e){ shellOpening=false; shellSetStatus("error: "+e.message); syncShellButtons(); return false; }
 }
 async function shellPoll(){
   if(!shellSid) return;
   try{
     const r=await fetch("/api/shell/output?id="+encodeURIComponent(shellSid)+"&offset="+shellOff,{cache:"no-store"});
-    if(r.status===404){ shellSid=null; byId("shellstatus").textContent="closed"; return; }
+    if(r.status===404){ shellSid=null; shellSetStatus("session closed"); syncShellButtons(); return; }
     const j=await r.json();
     if(j.data) appendShell(j.data);
     if(typeof j.offset==="number") shellOff=j.offset;
     if(j.alive===false){
-      byId("shellstatus").textContent="session closed";
-      shellSid=null; return;
+      shellSetStatus("session closed");
+      shellSid=null; syncShellButtons(); return;
     }
   }catch(e){}
-  shellTimer=setTimeout(shellPoll, 350);
+  const active = !document.hidden && byId("tab-shell").classList.contains("active");
+  shellTimer=setTimeout(shellPoll, active ? 350 : 1500);
 }
 async function shellWrite(text){
   if(!shellSid) return false;
   try{
-    const r=await fetch("/api/shell/input",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:shellSid,data:text})});
+    const r=await apiPost("/api/shell/input",{id:shellSid,data:text});
     return r.ok;
   }catch(e){ return false; }
 }
 async function shellClose(){
-  const sid=shellSid; shellSid=null; shellOff=0;
+  const sid=shellSid;
+  if(!sid){ shellSetStatus("not connected"); syncShellButtons(); return; }
+  const ok=await uiConfirm("Close the active shell session? Running commands in that session will be interrupted.",
+    {title:"Close shell session", danger:true, okLabel:"Close session"});
+  if(!ok) return;
+  shellSid=null; shellOff=0;
   clearTimeout(shellTimer);
-  if(sid){ try{ await fetch("/api/shell/close",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:sid})}); }catch(e){} }
-  byId("shellstatus").textContent="closed";
+  if(sid){ try{ await apiPost("/api/shell/close",{id:sid}); }catch(e){} }
+  shellSetStatus("closed"); syncShellButtons();
 }
+byId("btnShellConnect").onclick=()=>{ shellOpen(); };
 byId("btnShellClose").onclick=shellClose;
 byId("btnShellClear").onclick=()=>{ byId("shellout").textContent=""; };
-byId("btnShellCtrlC").onclick=async()=>{ await shellWrite("\u0003"); byId("shellinput").focus(); };
+byId("btnShellCtrlC").onclick=async()=>{
+  if(!shellSid){ toast("Shell not connected", false); return; }
+  await shellWrite("\u0003"); byId("shellinput").focus();
+};
 byId("shellform").addEventListener("submit", async e=>{
   e.preventDefault();
   const inp=byId("shellinput"); const cmd=inp.value; inp.value="";
-  if(!shellSid){ await shellOpen(); }
+  if(!shellSid){
+    const ok=await shellOpen();
+    if(!ok){ toast("Could not open shell", false); return; }
+  }
   if(cmd.trim()){ shellHist.push(cmd); shellHIdx=shellHist.length; }
   await shellWrite(cmd+"\n");
   byId("shellinput").focus();
@@ -1906,99 +2345,172 @@ byId("shellinput").addEventListener("keydown", e=>{
 });
 
 // ---------- Files ----------
-let curPath="/", curParent=null;
+let curPath="/", curParent=null, filesReq=0;
+const FILE_ICONS={
+  dir:'<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M1.5 3.5A1.5 1.5 0 0 1 3 2h3.2c.4 0 .8.2 1.1.5l.9.9H13a1.5 1.5 0 0 1 1.5 1.5v7.6A1.5 1.5 0 0 1 13 14H3a1.5 1.5 0 0 1-1.5-1.5z" fill="currentColor"/></svg>',
+  file:'<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M3 2h6l4 4v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z" fill="currentColor" opacity=".85"/><path d="M9 2v4h4" fill="none" stroke="#0c1117" stroke-width="1.2"/></svg>',
+  link:'<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6.4 9.6l3.2-3.2"/><path d="M7 4.6l1.1-1.1a2.6 2.6 0 0 1 3.7 3.7L10.7 8.3"/><path d="M9 11.4l-1.1 1.1a2.6 2.6 0 0 1-3.7-3.7L5.3 7.7"/></svg>'
+};
+function fileIcon(type, color){
+  const sp=document.createElement("span"); sp.className="icon"; sp.style.color=color||"#8ba0b6";
+  sp.innerHTML = FILE_ICONS[type] || FILE_ICONS.file; return sp;
+}
 function filesStatus(msg){ byId("filesstatus").textContent=msg||""; }
+function renderCrumb(path){
+  const nav=byId("filescrumb"); nav.innerHTML="";
+  const parts=String(path||"/").split("/").filter(Boolean);
+  if(!parts.length){ const cur=document.createElement("span"); cur.className="cur"; cur.textContent="/"; nav.appendChild(cur); return; }
+  const root=document.createElement("button"); root.type="button"; root.textContent="/"; root.onclick=()=>filesLoad("/"); nav.appendChild(root);
+  let acc="";
+  parts.forEach((part,i)=>{
+    if(i>0){ const sep=document.createElement("span"); sep.className="sep"; sep.textContent="/"; nav.appendChild(sep); }
+    acc += "/"+part;
+    if(i===parts.length-1){ const cur=document.createElement("span"); cur.className="cur"; cur.textContent=part; nav.appendChild(cur); }
+    else { const b=document.createElement("button"); b.type="button"; b.textContent=part; b.onclick=()=>filesLoad(acc); nav.appendChild(b); }
+  });
+}
 async function filesLoad(path){
+  const req=++filesReq;
   filesStatus("loading...");
   try{
     const r=await fetch("/api/files?path="+encodeURIComponent(path),{cache:"no-store"});
     const j=await r.json();
     if(!r.ok) throw new Error(j.error||("HTTP "+r.status));
+    if(req!==filesReq) return;
     curPath=j.path; curParent=j.parent;
     byId("filespath").value=curPath;
     byId("filesinfo").textContent = " · "+j.entries.length+" items";
     filesStatus("");
+    renderCrumb(curPath);
     renderFiles(j);
-  }catch(e){ filesStatus("Error: "+e.message); }
+  }catch(e){ if(req===filesReq) filesStatus("Error: "+e.message); }
+}
+function makeCell(label, cls){
+  const td=document.createElement("td"); if(cls) td.className=cls; td.dataset.label=label; return td;
 }
 function renderFiles(d){
   const tb=byId("filestbody"); tb.innerHTML="";
   if(d.parent){
     const tr=document.createElement("tr");
-    const td=document.createElement("td"); td.className="name";
+    const td=document.createElement("td"); td.className="name"; td.dataset.label="Name"; td.style.gridColumn="1/-1";
     const a=document.createElement("a"); a.textContent=".."; a.href="#";
     a.onclick=(e)=>{e.preventDefault(); filesLoad(d.parent);};
     td.appendChild(a); tr.appendChild(td);
-    for(let i=0;i<4;i++) tr.appendChild(document.createElement("td"));
     tb.appendChild(tr);
   }
   for(const e of d.entries){
     const tr=document.createElement("tr"); if(e.type==="dir") tr.className="dir";
-    const tdName=document.createElement("td"); tdName.className="name";
-    const icon=document.createElement("span"); icon.className="icon";
-    icon.textContent = e.type==="dir" ? "📁" : e.type==="link" ? "🔗" : "📄";
-    tdName.appendChild(icon);
+    const tdName=makeCell("Name","name");
+    tdName.appendChild(fileIcon(e.type, e.type==="dir" ? "#7fd1ae" : e.type==="link" ? "#4cc9f0" : "#8ba0b6"));
     const a=document.createElement("a"); a.href="#";
     a.textContent=e.name + (e.link ? " → "+e.link : "");
-    if(e.type==="dir") a.onclick=(ev)=>{ev.preventDefault(); filesLoad(e.path);};
-    else a.href="/api/files/download?path="+encodeURIComponent(e.path);
+    if(e.type==="dir"){
+      a.onclick=(ev)=>{ev.preventDefault(); filesLoad(e.path);};
+    } else {
+      a.href="/api/files/download?path="+encodeURIComponent(e.path);
+    }
     tdName.appendChild(a);
     tr.appendChild(tdName);
-    const tdSize=document.createElement("td"); tdSize.className="num"; tdSize.textContent=e.type==="dir" ? "—" : fmtSize(e.size); tr.appendChild(tdSize);
-    const tdDate=document.createElement("td"); tdDate.className="num"; tdDate.textContent=fmtDate(e.mtime); tr.appendChild(tdDate);
-    const tdMode=document.createElement("td"); tdMode.textContent=e.mode; tr.appendChild(tdMode);
-    const tdAct=document.createElement("td"); tdAct.className="act";
-    if(e.type!=="dir"){
-      const dl=document.createElement("a"); dl.href="/api/files/download?path="+encodeURIComponent(e.path); dl.textContent="Download"; dl.style.marginRight="10px";
-      tdAct.appendChild(dl);
+    const tdSize=makeCell("Size","num"); tdSize.textContent=e.type==="dir" ? "—" : fmtSize(e.size); tr.appendChild(tdSize);
+    const tdDate=makeCell("Modified","num");
+    tdDate.textContent = (e.mtime && e.mtime > 315532800) ? fmtDate(e.mtime) : "—";
+    if(e.mtime) tdDate.title = new Date(e.mtime*1000).toLocaleString();
+    tr.appendChild(tdDate);
+    const tdMode=makeCell("Permissions"); tdMode.textContent=e.mode; tr.appendChild(tdMode);
+    const tdAct=makeCell("Actions","act");
+    if(e.deletable === false){
+      const sp=document.createElement("span"); sp.className="muted small"; sp.textContent="protected";
+      sp.title="Protected system path"; tdAct.appendChild(sp);
+    } else {
+      const btn=document.createElement("button"); btn.type="button"; btn.className="btn small iconbtn";
+      btn.textContent="⋯"; btn.title="File actions"; btn.setAttribute("aria-label","Actions for "+e.name);
+      btn.onclick=()=>{
+        const items=[];
+        if(e.type!=="dir"){
+          items.push({label:"Download", href:"/api/files/download?path="+encodeURIComponent(e.path), download:true});
+          items.push({sep:true});
+        }
+        items.push({label:"Delete", danger:true, onClick:()=>deleteEntry(e)});
+        showMenu(btn, items);
+      };
+      tdAct.appendChild(btn);
     }
-    const del=document.createElement("button"); del.className="btn small danger"; del.textContent="Delete";
-    del.onclick=async()=>{
-      if(!confirm("Delete \""+e.name+"\"?\n\n"+e.path)) return;
-      try{
-        const r=await fetch("/api/files/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:e.path,confirm:true})});
-        const j=await r.json();
-        if(!r.ok || !j.ok) throw new Error(j.error||("HTTP "+r.status));
-        toast("Deleted: "+e.name, true); filesLoad(curPath);
-      }catch(err){ toast("Delete error: "+err.message, false); }
-    };
-    tdAct.appendChild(del);
     tr.appendChild(tdAct);
     tb.appendChild(tr);
   }
+}
+async function deleteEntry(e){
+  const needType = e.type==="dir";
+  const html = "Delete <b>"+escHtml(e.name)+"</b>?"+
+    (needType ? "<br>This permanently deletes the folder and everything inside it." : "")+
+    "<br><span style='font-family:ui-monospace,monospace;font-size:11.5px'>"+escHtml(e.path)+"</span>"+
+    (needType ? "<br><br>Type <b>"+escHtml(e.name)+"</b> below to confirm." : "");
+  const ok = await uiConfirm(html, {title: needType ? "Delete folder" : "Delete file", danger:true, okLabel:"Delete",
+    requireText: needType ? e.name : null, placeholder: needType ? ("Type "+e.name) : ""});
+  if(!ok) return;
+  try{
+    const r=await apiPost("/api/files/delete",{path:e.path,confirm:true,typed:e.name});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok || !j.ok) throw new Error(j.error||("HTTP "+r.status));
+    toast("Deleted: "+e.name, true); filesLoad(curPath);
+  }catch(err){ toast("Delete error: "+err.message, false); }
+}
+async function uploadFiles(fileList){
+  const files=Array.from(fileList||[]);
+  if(!files.length) return;
+  let okCount=0, failCount=0;
+  for(let i=0;i<files.length;i++){
+    const f=files[i];
+    filesStatus("uploading "+f.name+" ("+(i+1)+"/"+files.length+")...");
+    try{
+      const r=await fetch("/api/files/upload?path="+encodeURIComponent(curPath)+"&name="+encodeURIComponent(f.name),
+        {method:"POST",headers:postHeaders(false),body:f});
+      const j=await r.json().catch(()=>({}));
+      if(!r.ok||!j.ok) throw new Error(j.error||("HTTP "+r.status));
+      okCount++;
+    }catch(e){ failCount++; toast("Upload failed for "+f.name+": "+e.message, false); }
+  }
+  byId("filesup").value="";
+  let summary;
+  if(failCount===0){
+    summary = "Uploaded "+okCount+" file"+(okCount===1?"":"s");
+    toast("Upload complete ("+okCount+" file"+(okCount===1?"":"s")+")", true);
+  } else {
+    summary = "Uploaded "+okCount+" of "+files.length+" · "+failCount+" failed";
+    toast("Upload finished: "+okCount+" ok, "+failCount+" failed", false);
+  }
+  await filesLoad(curPath);
+  filesStatus(summary);
 }
 byId("btnFilesUp").onclick=()=>{ if(curParent) filesLoad(curParent); };
 byId("btnFilesGo").onclick=()=>{ filesLoad(byId("filespath").value || "/"); };
 byId("filespath").addEventListener("keydown",e=>{ if(e.key==="Enter"){ e.preventDefault(); filesLoad(byId("filespath").value||"/"); }});
 byId("btnFilesRefresh").onclick=()=>filesLoad(curPath);
 byId("btnFilesMkdir").onclick=async()=>{
-  const name=prompt("New folder name:");
+  const name=await uiPrompt("New folder","Enter a name for the new folder in <b>"+escHtml(curPath)+"</b>.","Folder name","Create folder");
   if(!name) return;
   try{
-    const r=await fetch("/api/files/mkdir",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({path:curPath,name:name})});
-    const j=await r.json();
+    const r=await apiPost("/api/files/mkdir",{path:curPath,name:name});
+    const j=await r.json().catch(()=>({}));
     if(!r.ok||!j.ok) throw new Error(j.error||("HTTP "+r.status));
     toast("Folder created: "+name, true); filesLoad(curPath);
   }catch(e){ toast("Error: "+e.message, false); }
 };
 byId("btnFilesUpload").onclick=()=>byId("filesup").click();
-byId("filesup").addEventListener("change", async ()=>{
-  const files=Array.from(byId("filesup").files||[]);
-  if(!files.length) return;
-  for(let i=0;i<files.length;i++){
-    const f=files[i];
-    filesStatus("uploading "+f.name+" ("+(i+1)+"/"+files.length+")...");
-    try{
-      const r=await fetch("/api/files/upload?path="+encodeURIComponent(curPath)+"&name="+encodeURIComponent(f.name),{method:"POST",body:f});
-      const j=await r.json();
-      if(!r.ok||!j.ok) throw new Error(j.error||("HTTP "+r.status));
-    }catch(e){ toast("Upload failed for "+f.name+": "+e.message, false); }
-  }
-  byId("filesup").value="";
-  filesStatus("upload complete");
-  toast("Upload complete", true);
-  filesLoad(curPath);
-});
+byId("filesup").addEventListener("change", ()=>{ uploadFiles(byId("filesup").files); });
+(function(){
+  const card=byId("filescard");
+  card.addEventListener("dragover", e=>{
+    if(e.dataTransfer && Array.from(e.dataTransfer.types||[]).includes("Files")){
+      e.preventDefault(); card.classList.add("dragover");
+    }
+  });
+  card.addEventListener("dragleave", e=>{ if(!card.contains(e.relatedTarget)) card.classList.remove("dragover"); });
+  card.addEventListener("drop", e=>{
+    e.preventDefault(); card.classList.remove("dragover");
+    if(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) uploadFiles(e.dataTransfer.files);
+  });
+})();
 
 // ---------- History ----------
 let histData=null, histLoaded=false, histLoadingFlag=false, histInstances=[];
@@ -2035,7 +2547,11 @@ function histFilterRange(){
   const parse=v=>{ if(!v) return null; const d=new Date(v); return isNaN(d.getTime())?null:d.getTime()/1000; };
   let from=parse(byId("histFrom").value), to=parse(byId("histTo").value);
   if(from==null) from=s.t[0]; if(to==null) to=s.t[s.t.length-1];
-  if(from>to){ const x=from; from=to; to=x; }
+  if(from>to){
+    const x=from; from=to; to=x;
+    const a=byId("histFrom").value; byId("histFrom").value=byId("histTo").value; byId("histTo").value=a;
+    toast("From/To were reversed — range swapped", true);
+  }
   const idx=[]; for(let i=0;i<s.t.length;i++) if(s.t[i]>=from && s.t[i]<=to) idx.push(i);
   return {from,to,idx};
 }
@@ -2086,6 +2602,7 @@ function renderHistory(){
     return;
   }
   const events=(histData.events||[]).filter(e=>(e.t<=rng.to) && ((e.t_end||e.t)>=rng.from));
+  if(histSelectedEvent && !events.includes(histSelectedEvent)) histSelectedEvent=null;
   byId("histEmpty").style.display="none";
   byId("histContent").style.display="block";
   byId("histmeta").textContent=rng.idx.length+" samples · "+new Date(rng.from*1000).toLocaleString()+" → "+new Date(rng.to*1000).toLocaleString()+" · "+events.length+" event(s)";
@@ -2100,16 +2617,33 @@ function renderHistEvents(events,rng){
   if(!events.length){
     const sp=document.createElement("span"); sp.className="muted small"; sp.style.cssText="position:absolute;left:8px;top:5px"; sp.textContent="No events in range"; strip.appendChild(sp);
   } else {
-    for(const ev of events){
-      const m=document.createElement("span"); m.className="hist-ev-mark ev-"+ev.type;
-      const pct=Math.max(0.5,Math.min(99.5,(ev.t-rng.from)/span*100)); m.style.left=pct+"%";
-      m.onmousemove=(e)=>{
-        let html="<b>"+histEsc(ev.title)+"</b><br>"+new Date(ev.t*1000).toLocaleString();
-        if(ev.t_end&&ev.t_end>ev.t) html+=" → "+new Date(ev.t_end*1000).toLocaleString();
-        html+="<br>"+histEsc(ev.detail); if(ev.count>1) html+="<br>("+ev.count+" samples)";
-        showHistTip(html,e.clientX,e.clientY);
-      };
-      m.onmouseleave=hideHistTip;
+    const sorted=events.slice().sort((a,b)=>a.t-b.t);
+    const clusters=[];
+    for(const ev of sorted){
+      const pct=Math.max(0.5,Math.min(99.5,(ev.t-rng.from)/span*100));
+      const last=clusters[clusters.length-1];
+      if(last && Math.abs(pct-last.pct) < 1.8){ const n=last.events.length; last.events.push(ev); last.pct=(last.pct*n + pct)/(n+1); }
+      else clusters.push({pct, events:[ev]});
+    }
+    for(const cl of clusters){
+      const ev=cl.events[0];
+      const m=document.createElement("span");
+      m.className="hist-ev-mark ev-"+ev.type+(cl.events.length>1?" cluster":"");
+      m.style.left=cl.pct+"%";
+      if(cl.events.length>1) m.textContent=String(cl.events.length);
+      m.tabIndex=0; m.setAttribute("role","button");
+      m.setAttribute("aria-label",(cl.events.length>1?cl.events.length+" events at ":"Event at ")+new Date(ev.t*1000).toLocaleString());
+      const tipHtml=()=>cl.events.map(e=>{
+        let html="<b>"+histEsc(e.title)+"</b><br>"+new Date(e.t*1000).toLocaleString();
+        if(e.t_end&&e.t_end>e.t) html+=" → "+new Date(e.t_end*1000).toLocaleString();
+        html+="<br>"+histEsc(e.detail); if(e.count>1) html+="<br>("+e.count+" samples)";
+        return html;
+      }).join("<hr style='border:0;border-top:1px solid #30465a;margin:4px 0'>");
+      m.onpointermove=(e)=>showHistTip(tipHtml(),e.clientX,e.clientY);
+      m.onpointerdown=(e)=>showHistTip(tipHtml(),e.clientX,e.clientY);
+      m.onpointerleave=hideHistTip;
+      m.onfocus=()=>{ const r=m.getBoundingClientRect(); showHistTip(tipHtml(), r.left+r.width/2, r.bottom); };
+      m.onblur=hideHistTip;
       strip.appendChild(m);
     }
   }
@@ -2118,7 +2652,18 @@ function renderHistEvents(events,rng){
     const d=document.createElement("div"); d.className="hist-ev-row muted"; d.textContent="No reboots/alerts in range."; box.appendChild(d); return;
   }
   for(const ev of events){
-    const row=document.createElement("div"); row.className="hist-ev-row";
+    const row=document.createElement("div");
+    row.className="hist-ev-row"+(histSelectedEvent===ev?" selected":"");
+    row.tabIndex=0; row.setAttribute("role","button");
+    row.setAttribute("aria-label","Highlight event: "+ev.title);
+    const select=()=>{
+      histSelectedEvent = (histSelectedEvent===ev) ? null : ev;
+      hideHistTip();
+      renderHistEvents(events,rng);
+      renderHistCharts(rng.idx,rng,events);
+    };
+    row.onclick=select;
+    row.onkeydown=(e)=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); select(); } };
     const dot=document.createElement("span"); dot.style.cssText="display:inline-block;width:8px;height:8px;border-radius:2px;transform:rotate(45deg);background:"+(HIST_COLORS[ev.type]||"#8ba0b6")+";flex:0 0 auto";
     const tm=document.createElement("span"); tm.className="etime"; tm.textContent=new Date(ev.t*1000).toLocaleString();
     const title=document.createElement("span"); title.className="etitle"; title.textContent=ev.title;
@@ -2133,10 +2678,13 @@ function renderHistCharts(idx,rng,events){
     const h=document.createElement("h3"); h.textContent=cfg.title;
     const hint=document.createElement("span"); hint.textContent=""; h.appendChild(hint);
     const cv=document.createElement("canvas"); cv.className="chart";
+    cv.setAttribute("role","img");
     div.appendChild(h); div.appendChild(cv); box.appendChild(div);
     const inst={cfg,cv,idx,rng,events}; histInstances.push(inst);
-    cv.addEventListener("mousemove",e=>histChartMove(inst,e));
-    cv.addEventListener("mouseleave",()=>{ hideHistTip(); drawHistChart(inst,null); });
+    cv.addEventListener("pointermove",e=>histChartMove(inst,e));
+    cv.addEventListener("pointerdown",e=>histChartMove(inst,e));
+    cv.addEventListener("pointerleave",()=>{ hideHistTip(); drawHistChart(inst,null); });
+    cv.addEventListener("pointercancel",()=>{ hideHistTip(); drawHistChart(inst,null); });
     drawHistChart(inst,null);
   }
 }
@@ -2165,6 +2713,7 @@ function niceAxis(vals,threshold,minBase){
 function drawHistChart(inst,hoverIdx){
   const {cfg,cv,idx,rng,events}=inst, s=histData.series;
   const rect=cv.getBoundingClientRect(); const w=Math.max(280,Math.floor(rect.width||300)), h=190, dpr=window.devicePixelRatio||1;
+  cv.setAttribute("aria-label", cfg.title+" from "+new Date(rng.from*1000).toLocaleString()+" to "+new Date(rng.to*1000).toLocaleString());
   if(cv.width!==Math.round(w*dpr)||cv.height!==Math.round(h*dpr)){ cv.width=Math.round(w*dpr); cv.height=Math.round(h*dpr); }
   const ctx=cv.getContext("2d"); ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,w,h);
   const ml=44,mr=12,mt=18,mb=26,pw=w-ml-mr,ph=h-mt-mb;
@@ -2184,7 +2733,8 @@ function drawHistChart(inst,hoverIdx){
     ctx.fillText(niceTick(v,step)+(cfg.unit||""),ml-6,y);
   }
   ctx.fillStyle="#65798d"; ctx.textBaseline="top";
-  for(let i=0;i<=3;i++){ const t=rng.from+span*i/3, x=ml+pw*i/3; ctx.textAlign=(i===0?"left":i===3?"right":"center"); ctx.fillText(fmtAxisTime(t,span),x,h-mb+6); }
+  const xDiv = w < 480 ? 1 : 3;
+  for(let i=0;i<=xDiv;i++){ const t=rng.from+span*i/xDiv, x=ml+pw*i/xDiv; ctx.textAlign=(i===0?"left":i===xDiv?"right":"center"); ctx.fillText(fmtAxisTime(t,span),x,h-mb+6); }
   if(cfg.threshold!=null&&cfg.threshold<=maxV){
     const y=ypos(cfg.threshold); ctx.strokeStyle="rgba(241,165,58,.45)"; ctx.setLineDash([5,4]); ctx.beginPath(); ctx.moveTo(ml,y); ctx.lineTo(w-mr,y); ctx.stroke(); ctx.setLineDash([]);
     ctx.fillStyle="rgba(241,165,58,.9)"; ctx.textAlign="right"; ctx.textBaseline="bottom"; ctx.fillText("alert "+cfg.threshold+(cfg.unit||""),w-mr-4,y-2);
@@ -2192,7 +2742,13 @@ function drawHistChart(inst,hoverIdx){
   for(const ev of events){
     const x=xpos(ev.t); if(x<ml||x>w-mr) continue;
     const col=HIST_COLORS[ev.type]||"#8ba0b6";
-    ctx.strokeStyle=hexToRgba(col,ev.severity==="crit"?0.6:0.3); ctx.setLineDash([2,4]); ctx.beginPath(); ctx.moveTo(x,mt); ctx.lineTo(x,mt+ph); ctx.stroke(); ctx.setLineDash([]);
+    const selected = !!(histSelectedEvent && histSelectedEvent.t===ev.t && histSelectedEvent.title===ev.title);
+    if(selected){
+      ctx.fillStyle=hexToRgba(col,0.14); ctx.fillRect(x-5,mt,10,ph);
+    }
+    ctx.strokeStyle=hexToRgba(col, selected?0.95 : (ev.severity==="crit"?0.6:0.3));
+    ctx.lineWidth=selected?2:1;
+    ctx.setLineDash(selected?[]:[2,4]); ctx.beginPath(); ctx.moveTo(x,mt); ctx.lineTo(x,mt+ph); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth=1;
     ctx.fillStyle=col; ctx.beginPath(); ctx.moveTo(x,mt-2); ctx.lineTo(x-4,mt-8); ctx.lineTo(x+4,mt-8); ctx.closePath(); ctx.fill();
   }
   const segs=[]; let cur=[], any=false;
@@ -2236,21 +2792,57 @@ function histChartMove(inst,e){
   showHistTip(html,e.clientX,e.clientY);
 }
 byId("btnHistApply").onclick=()=>{ if(histData) renderHistory(); };
-byId("btnHistReset").onclick=()=>{ if(histData){ const r=histFullRange(); if(r[0]!=null){ byId("histFrom").value=tsToLocalInput(r[0],false); byId("histTo").value=tsToLocalInput(r[1],true); } renderHistory(); } };
+byId("btnHistReset").onclick=()=>{ if(histData){ const r=histFullRange(); if(r[0]!=null){ byId("histFrom").value=tsToLocalInput(r[0],false); byId("histTo").value=tsToLocalInput(r[1],true); } histSelectedEvent=null; renderHistory(); } };
 byId("btnHistReload").onclick=()=>loadHistory(true);
+byId("btnHistCsv").onclick=()=>{
+  if(!histData || !histData.series.t.length){ toast("No history data to export", false); return; }
+  const s=histData.series, rng=histFilterRange();
+  if(!rng.idx.length){ toast("No samples in the selected range", false); return; }
+  const cols=["epoch","iso_time","cpu_pct","mem_pct","swap_pct","disk_pct","load1"];
+  const lines=[cols.join(",")];
+  for(const i of rng.idx){
+    lines.push([s.t[i], new Date(s.t[i]*1000).toISOString(),
+      s.cpu[i]==null?"":s.cpu[i], s.mem[i]==null?"":s.mem[i], s.swap[i]==null?"":s.swap[i],
+      s.disk[i]==null?"":s.disk[i], s.load[i]==null?"":s.load[i]].join(","));
+  }
+  const blob=new Blob([lines.join("\n")+"\n"],{type:"text/csv;charset=utf-8"});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement("a");
+  a.href=url; a.download="cybook-history-"+new Date().toISOString().slice(0,19).replace(/[:T]/g,"-")+".csv";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
 for(const id of ["histFrom","histTo"]) byId(id).addEventListener("keydown",e=>{ if(e.key==="Enter"){ e.preventDefault(); if(histData) renderHistory(); }});
 window.addEventListener("resize",()=>{ if(histData && byId("tab-history").classList.contains("active")) histInstances.forEach(inst=>drawHistChart(inst,null)); });
 
 // ---------- Tabs ----------
 function switchTab(name){
   if(!["dashboard","processes","shell","files","history"].includes(name)) name="dashboard";
-  document.querySelectorAll(".tabpanel").forEach(p=>p.classList.toggle("active", p.id==="tab-"+name));
-  document.querySelectorAll(".tabbtn").forEach(b=>b.classList.toggle("active", b.dataset.tab===name));
-  if(name==="shell"){ shellOpen(); }
+  document.querySelectorAll(".tabpanel").forEach(p=>{
+    const on = p.id==="tab-"+name;
+    p.classList.toggle("active", on);
+    p.setAttribute("aria-hidden", on ? "false" : "true");
+  });
+  document.querySelectorAll(".tabbtn").forEach(b=>{
+    const on = b.dataset.tab===name;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-selected", on ? "true" : "false");
+  });
+  closeMenu();
+  if(name==="shell"){ if(!shellSid) shellSetStatus("not connected"); syncShellButtons(); }
   else if(name==="files"){ filesLoad(curPath); }
   else if(name==="history"){ if(!histLoaded) loadHistory(false); }
 }
-document.querySelectorAll(".tabbtn").forEach(b=>{ b.onclick=()=>switchTab(b.dataset.tab); });
+document.querySelectorAll(".tabbtn").forEach((b,i,arr)=>{
+  b.onclick=()=>switchTab(b.dataset.tab);
+  b.addEventListener("keydown", e=>{
+    if(e.key==="ArrowRight" || e.key==="ArrowLeft"){
+      e.preventDefault();
+      const n=arr[(i+(e.key==="ArrowRight"?1:-1)+arr.length)%arr.length];
+      n.focus(); n.click();
+    }
+  });
+});
 window.addEventListener("hashchange",()=>{
   const h=(location.hash||"").replace(/^#/,"");
   switchTab(h || "dashboard");
@@ -2269,30 +2861,35 @@ async function refresh(){
   }finally{ loading=false; }
 }
 async function tick(){
-  if(!paused) await refresh();
-  setTimeout(tick, 1000);
+  if(!paused && !document.hidden) await refresh();
+  setTimeout(tick, REFRESH_MS);
 }
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden && !paused) refresh(); });
 byId("btnRefresh").onclick=()=>refresh();
 byId("btnPause").onclick=()=>{
   paused=!paused;
   byId("btnPause").textContent = paused ? "Resume" : "Pause";
   byId("livedot").className = "live"+(paused?" paused":"");
+  if(!paused) refresh();
 };
 let systemBusy=false;
 async function systemAction(action){
   if(systemBusy) return;
   const isReboot=(action==="reboot");
-  const msg = isReboot
-    ? "Reboot the Cybook now?\n\nAdGuard will be stopped safely, data will be flushed to the SD card and the server will reboot (DNS/portal will be down for ~40 s)."
-    : "Shut down the Cybook now?\n\nAdGuard will be stopped safely, data will be flushed to the SD card and power will be cut. To turn it on again, use the power button.";
-  if(!confirm(msg)) return;
+  const ok = await uiConfirm(
+    isReboot
+      ? "Reboot the Cybook now?<br><br>AdGuard will be stopped safely, data will be flushed to the SD card and the server will reboot (DNS/portal will be down for ~40 s)."
+      : "Shut down the Cybook now?<br><br>AdGuard will be stopped safely, data will be flushed to the SD card and power will be cut. To turn it on again, use the power button.",
+    {title: isReboot ? "Reboot Cybook" : "Shut down Cybook", danger:true, okLabel: isReboot ? "Reboot now" : "Shut down now"}
+  );
+  if(!ok) return;
   systemBusy=true; paused=true;
   byId("btnPause").textContent="Resume";
   byId("livedot").className="live paused";
-  byId("btnReboot").disabled=true; byId("btnShutdown").disabled=true; byId("btnRefresh").disabled=true;
+  byId("btnPower").disabled=true; byId("btnRefresh").disabled=true;
   byId("hostline").textContent = isReboot ? "Rebooting... wait and reload the page" : "Shutting down safely...";
   try{
-    const r=await fetch("/api/system/action",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:action,confirm:true})});
+    const r=await apiPost("/api/system/action",{action:action,confirm:true});
     const j=await r.json().catch(()=>({}));
     if(!r.ok || !j.ok) throw new Error(j.error||("HTTP "+r.status));
     if(isReboot){
@@ -2304,23 +2901,30 @@ async function systemAction(action){
   }catch(e){
     systemBusy=false; paused=false;
     byId("btnPause").textContent="Pause"; byId("livedot").className="live";
-    byId("btnReboot").disabled=false; byId("btnShutdown").disabled=false; byId("btnRefresh").disabled=false;
+    byId("btnPower").disabled=false; byId("btnRefresh").disabled=false;
     byId("hostline").textContent="failed to request action: "+e.message;
     toast("Error: "+e.message, false);
   }
 }
-byId("btnReboot").onclick=()=>systemAction("reboot");
-byId("btnShutdown").onclick=()=>systemAction("poweroff");
-let svcBusy=false;
+byId("btnPower").onclick=()=>{
+  showMenu(byId("btnPower"), [
+    {note:"Power options"},
+    {label:"Reboot", onClick:()=>systemAction("reboot")},
+    {label:"Shut down", danger:true, onClick:()=>systemAction("poweroff")}
+  ]);
+};
 async function svcAction(service, action, name){
-  if(svcBusy) return;
+  if(svcBusy.has(service)) return;
   const labels={start:"Start", stop:"Stop", restart:"Restart"};
   let extra="";
-  if(service==="adguard" && action==="stop") extra="\n\nThis also stops DNS (port 53) and the whole AdGuard Home service.";
-  if(!confirm((labels[action]||action)+" "+name+"?"+extra)) return;
-  svcBusy=true;
+  if(service==="adguard" && action==="stop") extra="<br><br>This also stops DNS (port 53) and the whole AdGuard Home service.";
+  const ok = await uiConfirm("<b>"+(labels[action]||action)+" "+escHtml(name)+"</b>?"+extra,
+    {title:(labels[action]||action)+" service", danger:(action==="stop"||action==="restart"), okLabel:labels[action]||action});
+  if(!ok) return;
+  svcBusy.add(service);
+  if(lastData) renderServices(lastData.services||[], location.hostname||"127.0.0.1");
   try{
-    const r=await fetch("/api/service/action",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({service:service,action:action,confirm:true})});
+    const r=await apiPost("/api/service/action",{service:service,action:action,confirm:true});
     const j=await r.json().catch(()=>({}));
     if(!r.ok || !j.ok) throw new Error(j.error||("HTTP "+r.status));
     toast(j.message||(name+": "+action+" ok"), true);
@@ -2331,7 +2935,10 @@ async function svcAction(service, action, name){
       await refresh();
     }
   }catch(e){ toast("Error: "+e.message, false); }
-  finally{ svcBusy=false; }
+  finally{
+    svcBusy.delete(service);
+    if(lastData) renderServices(lastData.services||[], location.hostname||"127.0.0.1");
+  }
 }
 function fmtSpeed(v){ return (v==null) ? "—" : Number(v).toFixed(1); }
 function renderSpeed(st){
@@ -2339,7 +2946,7 @@ function renderSpeed(st){
   if(!el || !b) return;
   if(st && st.running){ el.textContent="testing..."; meta.textContent="download/upload in progress"; b.disabled=true; return; }
   const r=st && st.result;
-  if(!r){ el.textContent="—"; meta.textContent=""; b.disabled=false; return; }
+  if(!r){ el.textContent="not tested"; meta.textContent=""; b.disabled=false; return; }
   if(r.error || (r.down_mbps==null && r.up_mbps==null)){
     el.textContent="failed";
     meta.textContent=r.error || (r.warnings||[]).join(", ") || "";
@@ -2358,7 +2965,7 @@ async function runSpeedtest(){
   const b=byId("btnSpeed"); if(b.disabled) return;
   b.disabled=true; byId("speedout").textContent="testing..."; byId("speedmeta").textContent="download/upload in progress";
   try{
-    const r=await fetch("/api/speedtest",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+    const r=await apiPost("/api/speedtest");
     const j=await r.json().catch(()=>({}));
     if(!r.ok || !j.ok) throw new Error(j.error||("HTTP "+r.status));
     renderSpeed({running:false,result:j.result});
@@ -2368,10 +2975,12 @@ async function runSpeedtest(){
 }
 byId("btnSpeed").onclick=runSpeedtest;
 byId("filter").addEventListener("input",()=>{ if(lastData) updateProcesses(lastData); });
+document.addEventListener("keydown", e=>{ if(e.key==="Escape" && openMenuEl){ closeMenu(); } });
 (function(){
   const h=(location.hash||"").replace(/^#/,"");
-  if(h && h!=="dashboard" && ["processes","shell","files","history"].includes(h)) switchTab(h);
+  switchTab(h || "dashboard");
 })();
+syncShellButtons();
 tick();
 </script></body></html>
 """.encode("utf-8")
@@ -2382,6 +2991,36 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def log_message(self, fmt, *args):
         pass
+
+    def _authorized(self):
+        hdr = self.headers.get("Authorization", "")
+        if not hdr.startswith("Basic "):
+            return False
+        try:
+            raw = base64.b64decode(hdr[6:].strip()).decode("utf-8", "replace")
+        except Exception:
+            return False
+        user, sep, pw = raw.partition(":")
+        if not sep:
+            return False
+        return hmac.compare_digest(user, PORTAL_USER) and hmac.compare_digest(pw, PORTAL_PASSWORD)
+
+    def _require_auth(self):
+        if self._authorized():
+            return True
+        body = b"authentication required"
+        self.send_response(401)
+        self.send_header("WWW-Authenticate", 'Basic realm="Cybook Portal", charset="UTF-8"')
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.close_connection = True
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except Exception:
+            pass
+        return False
 
     def _send(self, code, body, ctype):
         self.send_response(code)
@@ -2430,13 +3069,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 pass
 
     def do_GET(self):
+        if self.path == "/favicon.ico":
+            self._send(204, b"", "image/x-icon")
+            return
+        if not self._require_auth():
+            return
         u = urllib.parse.urlparse(self.path)
         qs = urllib.parse.parse_qs(u.query)
         if u.path in ("/", "/index.html"):
             self._send(200, PAGE, "text/html; charset=utf-8")
         elif u.path in ("/api", "/api/status"):
             try:
-                self._send(200, json.dumps(collect_status()).encode(), "application/json")
+                self._send(200, json.dumps(collect_status_cached()).encode(), "application/json")
             except Exception as e:
                 self._json(500, {"error": str(e)})
         elif u.path == "/api/battery":
@@ -2485,6 +3129,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send(404, b"not found", "text/plain")
 
     def do_POST(self):
+        if not self._require_auth():
+            return
+        if self.headers.get("X-Requested-With") != "cybook-portal":
+            self.close_connection = True
+            self._json(403, {"ok": False, "error": "missing request header"})
+            return
         u = urllib.parse.urlparse(self.path)
         qs = urllib.parse.parse_qs(u.query)
         try:
@@ -2567,14 +3217,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif u.path == "/api/files/delete":
                 data = self._read_json()
                 if not data.get("confirm"):
-                    raise ValueError("confirmacao obrigatoria")
-                rp = _safe_path(data.get("path", ""))
-                if rp == "/" or os.path.dirname(rp) == "/":
-                    self._json(403, {"ok": False, "error": "protected path"}); return
-                if os.path.isdir(rp) and not os.path.islink(rp):
-                    shutil.rmtree(rp)
-                else:
-                    os.remove(rp)
+                    raise ValueError("confirmation required")
+                try:
+                    _delete_path(data.get("path", ""), data.get("typed", ""))
+                except PermissionError as e:
+                    self._json(403, {"ok": False, "error": str(e)}); return
                 self._json(200, {"ok": True})
             elif u.path == "/api/system/action":
                 data = self._read_json()

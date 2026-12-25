@@ -110,7 +110,7 @@ Useful flags: `--minimal` (core packages only, no XFCE/Doom build tools), `--no-
 
    It asks for hostname, static IP, Wi-Fi (2.4 GHz), SSH public key, root password, VNC password and WebDAV password, then reboot with `reboot`.
 
-4. Access the portal at `http://<CYBOOK_IP>:8082` or SSH with `ssh root@<CYBOOK_IP>`.
+4. Access the portal at `http://<CYBOOK_IP>:8082` or SSH with `ssh root@<CYBOOK_IP>`. The portal uses HTTP Basic Auth: user `admin`, password generated on first start in `/root/portal-password.txt` on the card (read it with `ssh root@<CYBOOK_IP> cat /root/portal-password.txt`).
 5. Optional remote access — log in to Tailscale once:
 
    ```sh
@@ -128,7 +128,7 @@ Useful flags: `--minimal` (core packages only, no XFCE/Doom build tools), `--no-
 1. Builds `zImage` + `sun5i-a13-cybook-muse.dtb` from mainline Linux 6.12.4 using `boot/kernel/*` and the built-in `rtl8188eufw.bin` firmware.
 2. Applies `boot/uboot/cybook_lev.patch` to U-Boot v2025.01, builds it with `boot/uboot/cybook_sd.config`, and produces `u-boot-sdboot.bin`.
 3. Extracts Alpine 3.20.9 armv7, installs `apk` packages inside a QEMU ARM chroot, installs scripts/configs and generates the SSH host key.
-4. Adds the 512 MB swap file, AdGuard Home binary, WebDAV config and the `/root/cybook-setup.sh` helper.
+4. Adds the 512 MB swap file, AdGuard Home binary, WebDAV config and the `/root/cybook-setup.sh` helper (the Health Dashboard password file `/root/portal-password.txt` is generated on first portal start).
 5. Creates the MBR + ext4 partition, writes U-Boot at the 8 KiB raw offset and populates the rootfs with `mkfs.ext4 -d` (no loop devices needed).
 
 ### Releasing a new image
@@ -156,7 +156,7 @@ GitHub Actions builds the image and publishes the release automatically. Pull re
 | Power | AXP209 PMIC on I²C-0 (battery, charging and power-off) |
 | USB | micro USB **client-only**: charging, FEL mode and serial console (`ttyGS0`) |
 | Display | e-ink screen is **not written/driven** by this firmware (no framebuffer output) |
-| Limitations | no RTC (clock via SNTP), no audio, no 5 V VBUS for USB host |
+| Limitations | no RTC (clock via SNTP with HTTP `Date` fallback), no audio, no 5 V VBUS for USB host |
 | NAND | untouched; Linux runs entirely from the microSD |
 
 ![System architecture](docs/img/arquitetura.svg)
@@ -171,16 +171,16 @@ With the card inserted, the device becomes a small home/personal server:
 
 | Service | Port | Notes |
 |---|---|---|
-| **Health Dashboard** | `8082` | Dashboard, Processes, virtual Shell, Files and History with charts |
+| **Health Dashboard** | `8082` | Dashboard, Processes, virtual Shell, Files, History with charts/CSV and service controls; HTTP Basic Auth |
 | **AdGuard Home** | `53` (DNS) and `3000` (UI) | Ad blocking; DNS takes ~25–40 s to come back after starting |
 | **SSH + SFTP** | `22` | `dropbear` + `openssh-sftp-server` |
 | **WebDAV** | `8083` | `lighttpd` with digest auth, folder `/srv/share` |
 | **Tailscale** | — | Remote access over a tailnet in `--tun=userspace-networking` + `tailscale serve` |
-| **Monitoring** | — | `health-monitor.py` (health every 30 s, resources every 15 min) and `sntp-sync.py` |
+| **Monitoring** | — | `health-monitor.py` (health every 30 s, resources every 15 min) and `sntp-sync.py` (SNTP + HTTP `Date` fallback, quiet re-sync every 5 min) |
 | **XFCE desktop via VNC** | `5900` | On demand, started from the portal; not started at boot |
 | **Doom Web** | `8080` | `doomgeneric-web` + Freedoom in the browser; on demand |
 
-The portal lets you **Start / Stop / Restart** AdGuard, DNS, portal, WebDAV, SSH, Tailscale, Doom and VNC, and safely **Reboot** or **Shut down** the device (`system-action.sh` stops AdGuard with `SIGTERM` and runs `sync` first).
+The portal is protected by **HTTP Basic Auth** (`admin` + `/root/portal-password.txt`), and every mutating API call requires the `X-Requested-With: cybook-portal` header. It lets you **Start / Stop / Restart** services with contextual buttons (AdGuard Home and DNS are grouped in one card), inspect processes (Terminate / Force kill with confirmation), browse and manage files (protected system paths, typed confirmation for folders, upload/drag-and-drop), open an on-demand root shell, explore resource history with events and CSV export, run a speed test and safely **Reboot** or **Shut down** the device (`system-action.sh` stops AdGuard with `SIGTERM` and runs `sync` first). See [docs/PORTAL.md](docs/PORTAL.md) for tabs, API examples, security rules and troubleshooting.
 
 ![History tab of the portal](docs/img/portal-historico.png)
 
@@ -189,7 +189,7 @@ The portal lets you **Start / Stop / Restart** AdGuard, DNS, portal, WebDAV, SSH
 ```
 battery/               battery.py (AXP209) and battery-web.py (full portal)
 health-monitor.py      persistent health monitor and resource snapshots with rotation
-sntp-sync.py           SNTP clock synchronization (no RTC)
+sntp-sync.py           SNTP/HTTP clock synchronization (no RTC)
 system-action.sh       safe reboot / poweroff through the AXP209
 sdroot/init            microSD rootfs /init (generic template)
 gui/                   on-demand XFCE desktop scripts and configs
@@ -199,7 +199,7 @@ boot/                  kernel config/DTS, U-Boot patch/config, Wi-Fi firmware
 configs/               sanitized service config templates (WebDAV)
 scripts/               build-boot.sh, build-image.sh and cybook-setup.sh
 .github/workflows/     CI that builds and releases the SD card image
-docs/                  build reference and README images
+docs/                  portal guide (PORTAL.md), manual build reference and README images
 fel-boot-linux.sh      alternative FEL boot (optional, for development)
 usbexec.py             run commands through the USB serial console
 motd                   login banner (with placeholders)
@@ -214,7 +214,7 @@ motd                   login banner (with placeholders)
 1. On power-up, the **A13 BROM** looks for an SD card on `mmc0` before trying NAND.
 2. **U-Boot**, written at the 8 KiB raw offset, loads `/boot/zImage` and `/boot/sun5i-a13-cybook-muse.dtb` from the ext4 partition and runs the kernel with `root=/dev/mmcblk0p1 rootwait rw init=/init`.
 3. **Linux 6.12.4** mounts the rootfs and runs `/init`.
-4. `/init` brings up Wi-Fi, sets the static IP, synchronizes the clock over SNTP, enables swap and starts the services in the background.
+4. `/init` brings up Wi-Fi, sets the static IP, synchronizes the clock over SNTP (falling back to the HTTP `Date` header if UDP/123 is unavailable) and keeps re-syncing quietly every 5 minutes, enables swap and starts the services in the background.
 5. The USB serial console (`/dev/ttyGS0`) is only opened at the end; with no USB host connected, `/init` does not write to it, avoiding blocking battery-only boots.
 
 To return to the original firmware, power off, remove the microSD card and power on again. **Nothing is written to NAND.**
@@ -232,6 +232,7 @@ To return to the original firmware, power off, remove the microSD card and power
 | `cybook_key`, `cybook_key.pub`, `*.key`, `*.pem`, `authorized_keys`, dropbear host key, `shadow` | SSH access and authentication | Builder generates a host key; provide `SSH_PUBKEY`/`ROOT_PASSWORD` or run `/root/cybook-setup.sh` on first boot |
 | `/etc/wpa_supplicant.conf` | Wi-Fi connection (SSID and password) | Provide `WIFI_SSID`/`WIFI_PASS` or use `/root/cybook-setup.sh` |
 | `webdav/`, `webdav.htdigest`, `/root/webdav-password.txt` | WebDAV credentials | `configs/webdav.conf` is tracked; provide `WEBDAV_PASS` or use `/root/cybook-setup.sh` |
+| `portal-password.txt`, `/root/portal-password.txt` | Health Dashboard Basic Auth password (user `admin`) | Auto-generated with mode `600` on first portal start; read it on the card with `cat /root/portal-password.txt`; edit the file and restart the portal to change it |
 | `adguard/*` (except `adguard/import_filters.py`), `/opt/AdGuardHome/*` | `AdGuardHome.yaml`, `data/` and filter lists | Builder downloads the AdGuard Home binary; configure it at `http://<ip>:3000` on first use |
 | `/var/lib/tailscale/tailscaled.state` | `tailscale serve` config and login | Run `tailscale up` after first boot |
 | `/root/.vnc/passwd`, `*.png`/`*.jpg` wallpapers | VNC password and wallpaper | Provide `VNC_PASS` or use `/root/cybook-setup.sh`; wallpaper is optional |
@@ -253,6 +254,8 @@ The images in `docs/img/` are the only image exception in `.gitignore`; personal
 - **AdGuard not responding:** wait 25–40 s after boot/start; if the clock is wrong, `/init` intentionally does not start AdGuard. Check `/root/sntp-sync.log` and `/tmp/adguard.log`.
 - **Low memory / OOM:** 256 MB is tight. The 512 MB swap file is required for AdGuard. Avoid running the XFCE desktop alongside AdGuard + Tailscale for long periods; stop heavy services from the portal before opening VNC. `oom_score_adj` protects essential services and sacrifices the GUI first.
 - **Portal shows stopped services:** use the buttons in the Services card; the log is at `/root/service-action.log`.
+- **Portal asks for a password / 401:** user is `admin`; the password is in `/root/portal-password.txt` (auto-generated on first start). After editing that file, restart **Health Dashboard** from the portal or reboot. If a direct API POST returns 403, include `X-Requested-With: cybook-portal`.
+- **Clock drift or wrong History timestamps:** there is no RTC; `/init` syncs over SNTP and falls back to the HTTP `Date` header, then re-syncs quietly every 5 minutes. Check `/root/sntp-sync.log`; to force a sync run `/root/sntp-sync.py --once`.
 - **VNC does not start:** `/root/.vnc/passwd` is missing (or `CYBOOK_VNC_PASS` is unset); check `/tmp/start-gui.log`.
 - **WebDAV 401/403:** make sure `webdav.htdigest` uses the exact realm `Cybook Share`, permissions are `root:lighttpd 640` and `/srv/share` has the right owner.
 - **Device hung / reset:** power off, remove the microSD card and power on to return to the original firmware. No NAND reflash is needed.
@@ -288,5 +291,5 @@ Copyright (C) 2026 Daniel Medina.
 
 - Never commit `cybook_key`, passwords, `NOTES.md`, Wi-Fi/WebDAV/AdGuard/Tailscale configs or device dumps; `.gitignore` already blocks those paths.
 - The public release image contains no personal data, no SSH keys and no default passwords. Configure it on first boot with `/root/cybook-setup.sh` or bake your own values with the environment variables above.
-- The portal, AdGuard, WebDAV, VNC and SSH are meant for LAN/tailnet use. If you need to expose anything, use Tailscale and keep the exit node disabled.
+- The portal, AdGuard, WebDAV, VNC and SSH are meant for LAN/tailnet use. The portal is protected by HTTP Basic Auth and requires `X-Requested-With: cybook-portal` on all POST requests (CSRF guard), and file deletion is blocked for top-level and system paths, but the root shell/Files features are still powerful — use Tailscale for remote access and keep the exit node disabled.
 - Before publishing a fork, run `git status --ignored` and review what is being tracked.

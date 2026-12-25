@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""Synchronize the system clock over SNTP (the Cybook has no RTC).
+"""Synchronize the system clock over SNTP/HTTP (the Cybook has no RTC).
 
-Usage: /root/sntp-sync.py [--quiet]
+Usage: /root/sntp-sync.py [--quiet] [--once]
 Required before starting AdGuard Home: AdGuard v1.0.x wipes the whole
 stats.db if started with the clock in 1970 (deleteOldUnits underflow).
+Falls back to the HTTP Date header when UDP/123 is blocked or times out.
 """
+import email.utils
+import http.client
 import socket
+import ssl
 import struct
 import sys
 import time
@@ -16,6 +20,11 @@ SERVERS = [
     "216.239.35.0",     # time.google.com
     "162.159.200.123",  # time.cloudflare.com (alt)
     "pool.ntp.org",
+]
+HTTP_TIME_TARGETS = [
+    ("1.1.1.1", 80, "one.one.one.one", False),
+    ("speed.cloudflare.com", 443, "speed.cloudflare.com", True),
+    ("www.cloudflare.com", 443, "www.cloudflare.com", True),
 ]
 
 
@@ -44,12 +53,58 @@ def query(host, timeout=1.5):
     return target, t4, stratum
 
 
+def query_http(host, port, host_header, use_tls, timeout=2.5):
+    t1 = time.time()
+    if use_tls:
+        # The clock may still be in 1970 during boot, so certificate validity
+        # checks would fail; the Date header is only used to bootstrap time.
+        ctx = ssl._create_unverified_context()
+        conn = http.client.HTTPSConnection(host, port, timeout=timeout, context=ctx)
+    else:
+        conn = http.client.HTTPConnection(host, port, timeout=timeout)
+    try:
+        conn.request("HEAD", "/", headers={"Host": host_header,
+                                           "User-Agent": "cybook-sntp/1.0",
+                                           "Connection": "close"})
+        resp = conn.getresponse()
+        date_hdr = resp.getheader("Date")
+        resp.read()
+        t4 = time.time()
+    finally:
+        conn.close()
+    if not date_hdr:
+        raise ValueError("missing Date header")
+    dt = email.utils.parsedate_to_datetime(date_hdr)
+    if dt is None:
+        raise ValueError("invalid Date header")
+    if dt.tzinfo is None:
+        from datetime import timezone
+        dt = dt.replace(tzinfo=timezone.utc)
+    target = dt.timestamp() + 0.5  # Header has 1 s resolution
+    return target, t4, -1
+
+
+def set_system_clock(target, now, source, stratum, quiet):
+    if target < 1600000000 or target > 2500000000:
+        raise ValueError("suspicious timestamp")
+    diff = target - now
+    if abs(diff) > 0.05:
+        time.clock_settime(time.CLOCK_REALTIME, target)
+    if not quiet:
+        dt = time.gmtime(target)
+        print("sntp-sync: %s ok stratum=%d diff=%.3fs -> %04d-%02d-%02d %02d:%02d:%02d UTC"
+              % (source, stratum, diff, dt.tm_year, dt.tm_mon, dt.tm_mday,
+                 dt.tm_hour, dt.tm_min, dt.tm_sec))
+
+
 def main():
     quiet = "--quiet" in sys.argv
     if not hasattr(time, "clock_settime"):
-        print("sntp-sync: time.clock_settime unavailable", file=sys.stderr)
+        if not quiet:
+            print("sntp-sync: time.clock_settime unavailable", file=sys.stderr)
         return 1
-    for attempt in range(3):
+    attempts = 1 if "--once" in sys.argv else 3
+    for attempt in range(attempts):
         for host in SERVERS:
             try:
                 target, now, stratum = query(host)
@@ -57,21 +112,24 @@ def main():
                 if not quiet:
                     print("sntp-sync: %s failed: %s" % (host, e))
                 continue
-            if target < 1600000000 or target > 2500000000:
+            try:
+                set_system_clock(target, now, host, stratum, quiet)
+                return 0
+            except ValueError:
                 if not quiet:
                     print("sntp-sync: %s returned a suspicious timestamp" % host)
-                continue
-            diff = target - now
-            if abs(diff) > 0.05:
-                time.clock_settime(time.CLOCK_REALTIME, target)
-            dt = time.gmtime(target)
-            if not quiet:
-                print("sntp-sync: %s ok stratum=%d diff=%.3fs -> %04d-%02d-%02d %02d:%02d:%02d UTC"
-                      % (host, stratum, diff, dt.tm_year, dt.tm_mon, dt.tm_mday,
-                         dt.tm_hour, dt.tm_min, dt.tm_sec))
-            return 0
+        for host, port, host_header, use_tls in HTTP_TIME_TARGETS:
+            label = "http://" + host_header if not use_tls else "https://" + host_header
+            try:
+                target, now, stratum = query_http(host, port, host_header, use_tls)
+                set_system_clock(target, now, label, stratum, quiet)
+                return 0
+            except Exception as e:
+                if not quiet:
+                    print("sntp-sync: %s failed: %s" % (label, e))
         time.sleep(1)
-    print("sntp-sync: no NTP server responded", file=sys.stderr)
+    if not quiet:
+        print("sntp-sync: no NTP/HTTP time server responded", file=sys.stderr)
     return 1
 
 

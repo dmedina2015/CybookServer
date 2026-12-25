@@ -187,13 +187,23 @@ chmod 600 /swapfile
 mkswap -L swap /swapfile
 ```
 
-### 5.5 AdGuard Home (optional)
+### 5.5 Health Dashboard (portal) password
+
+The portal (`battery-web.py`, port `8082`) is protected by HTTP Basic Auth with user `admin`. No manual file is required: on first start it creates `/root/portal-password.txt` with mode `600` containing a random password. Read it over SSH:
+
+```sh
+cat /root/portal-password.txt
+```
+
+Change the password by editing that file and restarting **Health Dashboard** from the portal (or reboot the device). To preset it before first boot, write the desired password to `/root/portal-password.txt` (`chmod 600`); alternatively set `CYBOOK_PORTAL_PASSWORD` when launching `battery-web.py` manually. A local `portal-password.txt` in the repository root is ignored by git and is never part of the image.
+
+### 5.6 AdGuard Home (optional)
 
 Download the official `AdGuardHome_linux_armv7.tar.gz` v1.0.2 release, extract it to `/opt/AdGuardHome`, and `chmod 700 /opt/AdGuardHome`. Configure it via `http://<ip>:3000`; `AdGuardHome.yaml` and `data/` stay on the card and are never committed.
 
 Optional API filter importer: `AGH_PASS=... python3 adguard/import_filters.py` (expects `/tmp/ListasAdguard.json`).
 
-### 5.6 VNC and Doom (optional)
+### 5.7 VNC and Doom (optional)
 
 ```sh
 mkdir -p /root/.vnc
@@ -211,7 +221,7 @@ sudo umount /mnt/rootfs
 sudo eject /dev/sdX
 ```
 
-Insert the card, power on normally, wait 15–40 s, then open `http://<CYBOOK_IP>:8082` or `ssh root@<CYBOOK_IP>`.
+Insert the card, power on normally, wait 15–40 s, then open `http://<CYBOOK_IP>:8082` (HTTP Basic Auth: user `admin`, password in `/root/portal-password.txt`) or `ssh root@<CYBOOK_IP>`. The portal tabs, API, protected paths and history are documented in [PORTAL.md](PORTAL.md).
 
 ### Tailscale
 
@@ -228,6 +238,8 @@ done
 - **Does not boot from SD:** check U-Boot was written at `seek=8`, partition 1 starts at sector 2048, and ext4 was created without `metadata_csum`/`64bit`/`orphan_file`.
 - **No Wi-Fi:** check `iw dev wlan0 link`, `/etc/wpa_supplicant.conf`, 2.4 GHz network, and the built-in firmware.
 - **AdGuard not responding:** wait 25–40 s; invalid clock prevents AdGuard from starting by design. Check `/root/sntp-sync.log` and `/tmp/adguard.log`.
+- **Portal 401 / forgotten password:** user is `admin`; read the generated password with `cat /root/portal-password.txt`, or edit that file (`chmod 600`) and restart the portal. Direct API POSTs without `X-Requested-With: cybook-portal` return 403.
+- **Clock drift / wrong History timestamps:** `/init` syncs over SNTP and falls back to the HTTP `Date` header when UDP/123 is blocked; a quiet `sntp-sync.py --quiet --once` re-syncs every 5 minutes. Force a sync with `/root/sntp-sync.py --once` and inspect `/root/sntp-sync.log`.
 - **Low memory / OOM:** 512 MB swap is needed; avoid running XFCE together with AdGuard + Tailscale for long; stop heavy services first.
 - **Portal shows stopped services:** use the Services card; see `/root/service-action.log`.
 - **VNC does not start:** `/root/.vnc/passwd` missing or `CYBOOK_VNC_PASS` unset; see `/tmp/start-gui.log`.
