@@ -2140,6 +2140,28 @@ function renderHistCharts(idx,rng,events){
     drawHistChart(inst,null);
   }
 }
+function niceStep(raw){
+  const mag=Math.pow(10,Math.floor(Math.log10(raw)));
+  const n=raw/mag;
+  const f=n<=1?1:n<=2?2:n<=2.5?2.5:n<=5?5:10;
+  return f*mag;
+}
+function niceTick(v,step){
+  let dec=0;
+  if(step<1) dec=Math.abs(step*10-Math.round(step*10))>1e-9?2:1;
+  return v.toFixed(dec).replace(/\.0+$/,"").replace(/(\.\d*[1-9])0+$/,"$1");
+}
+function niceAxis(vals,threshold,minBase){
+  let mx=0; for(const v of vals) if(v!=null&&v>mx) mx=v;
+  let target=Math.max(mx*1.1,minBase||1);
+  // Only expand the axis for the alert threshold when it is reasonably close to the data;
+  // otherwise a far-away alert (e.g. swap 50% with 10% usage) would flatten the chart.
+  if(threshold!=null && threshold>target && threshold<=target*1.5) target=threshold*1.08;
+  if(!(target>0)) target=1;
+  const step=niceStep(target/5);
+  const maxV=Math.ceil(target/step-1e-9)*step;
+  return {maxV,step};
+}
 function drawHistChart(inst,hoverIdx){
   const {cfg,cv,idx,rng,events}=inst, s=histData.series;
   const rect=cv.getBoundingClientRect(); const w=Math.max(280,Math.floor(rect.width||300)), h=190, dpr=window.devicePixelRatio||1;
@@ -2148,23 +2170,24 @@ function drawHistChart(inst,hoverIdx){
   const ml=44,mr=12,mt=18,mb=26,pw=w-ml-mr,ph=h-mt-mb;
   const span=Math.max(1,rng.to-rng.from);
   const xs=idx.map(i=>s.t[i]), vals=idx.map(i=>s[cfg.key][i]);
-  let maxV=cfg.max;
-  if(maxV==null){ let mx=0; for(const v of vals) if(v!=null&&v>mx) mx=v; maxV=Math.max(cfg.threshold?cfg.threshold*1.2:1,Math.ceil((mx||1)*1.15*10)/10); }
+  let maxV=cfg.max, step;
+  if(maxV==null){ const ax=niceAxis(vals,cfg.threshold,cfg.unit==="%"?10:0.5); maxV=ax.maxV; step=ax.step; }
   if(!(maxV>0)) maxV=1;
+  if(!step) step=maxV/4;
   const xpos=t=>ml+(t-rng.from)/span*pw, ypos=v=>mt+ph-Math.max(0,Math.min(1,v/maxV))*ph;
   ctx.font="10px ui-monospace,Menlo,monospace";
-  for(let i=0;i<=4;i++){
-    const v=maxV*i/4, y=ypos(v);
+  const nt=Math.max(1,Math.round(maxV/step));
+  for(let i=0;i<=nt;i++){
+    const v=i*step, y=ypos(v);
     ctx.strokeStyle="#1b2a38"; ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(ml,y); ctx.lineTo(w-mr,y); ctx.stroke();
     ctx.fillStyle="#65798d"; ctx.textAlign="right"; ctx.textBaseline="middle";
-    const lab=cfg.max===100?String(Math.round(v)):(v>=10?String(Math.round(v)):v.toFixed(1));
-    ctx.fillText(lab+(cfg.unit||""),ml-6,y);
+    ctx.fillText(niceTick(v,step)+(cfg.unit||""),ml-6,y);
   }
   ctx.fillStyle="#65798d"; ctx.textBaseline="top";
   for(let i=0;i<=3;i++){ const t=rng.from+span*i/3, x=ml+pw*i/3; ctx.textAlign=(i===0?"left":i===3?"right":"center"); ctx.fillText(fmtAxisTime(t,span),x,h-mb+6); }
   if(cfg.threshold!=null&&cfg.threshold<=maxV){
     const y=ypos(cfg.threshold); ctx.strokeStyle="rgba(241,165,58,.45)"; ctx.setLineDash([5,4]); ctx.beginPath(); ctx.moveTo(ml,y); ctx.lineTo(w-mr,y); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle="rgba(241,165,58,.9)"; ctx.textAlign="left"; ctx.textBaseline="bottom"; ctx.fillText("alert "+cfg.threshold+(cfg.unit||""),ml+4,y-2);
+    ctx.fillStyle="rgba(241,165,58,.9)"; ctx.textAlign="right"; ctx.textBaseline="bottom"; ctx.fillText("alert "+cfg.threshold+(cfg.unit||""),w-mr-4,y-2);
   }
   for(const ev of events){
     const x=xpos(ev.t); if(x<ml||x>w-mr) continue;
