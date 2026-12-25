@@ -1325,6 +1325,7 @@ input[type=datetime-local]{background:#0d141c;border:1px solid var(--line);color
 @keyframes dog-tail{from{transform:rotate(-14deg)}to{transform:rotate(20deg)}}
 .dog-caption{color:var(--mut);font-size:12px;text-align:center}
 .hist-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#histCharts .chartbox:last-child:nth-child(odd){grid-column:1/-1}
 @media(max-width:900px){.hist-grid{grid-template-columns:1fr}}
 .chartbox{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:10px 12px;min-width:0}
 .chartbox h3{margin:0 0 6px;font-size:12px;color:var(--mut);font-weight:600;display:flex;justify-content:space-between;gap:8px}
@@ -2005,8 +2006,8 @@ const HIST_CHARTS=[
   {key:"cpu", title:"CPU", unit:"%", color:"#4cc9f0", max:100, threshold:90, fmt:v=>v==null?"—":v.toFixed(1)+"%" },
   {key:"mem", title:"Memory (RAM)", unit:"%", color:"#39c177", max:100, threshold:85, fmt:v=>v==null?"—":v.toFixed(1)+"%", extra:(i,s)=>s.mem_avail_mb[i]!=null?"available "+s.mem_avail_mb[i].toFixed(1)+" MB":null },
   {key:"swap", title:"Swap", unit:"%", color:"#f1a53a", max:null, threshold:50, fmt:v=>v==null?"—":v.toFixed(1)+"%", extra:(i,s)=>s.swap_used_mb[i]!=null?s.swap_used_mb[i].toFixed(1)+" MB in use":null },
-  {key:"load", title:"Load (1 min avg)", unit:"", color:"#c06cf0", max:null, threshold:2, fmt:v=>v==null?"—":v.toFixed(2) },
-  {key:"disk", title:"Disk (SD)", unit:"%", color:"#f06a6a", max:100, threshold:85, fmt:v=>v==null?"—":v.toFixed(1)+"%", extra:(i,s)=>s.disk_free_gb[i]!=null?"free "+s.disk_free_gb[i].toFixed(2)+" GB":null, empty:"no disk data in range" }
+  {key:"disk", title:"Disk (SD)", unit:"%", color:"#f06a6a", max:100, threshold:85, fmt:v=>v==null?"—":v.toFixed(1)+"%", extra:(i,s)=>s.disk_free_gb[i]!=null?"free "+s.disk_free_gb[i].toFixed(2)+" GB":null, empty:"no disk data in range" },
+  {key:"load", title:"Load (1 min avg)", unit:"", color:"#c06cf0", max:null, threshold:2, fmt:v=>v==null?"—":v.toFixed(2) }
 ];
 const HIST_COLORS={reboot:"#4cc9f0",memoria:"#f1a53a",swap:"#f1a53a",disco:"#e5484d",cpu:"#e5484d",carga:"#c06cf0"};
 function pad2(n){ return String(n).padStart(2,"0"); }
