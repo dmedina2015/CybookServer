@@ -955,6 +955,10 @@ def _history_events(samples, from_ts=None, to_ts=None):
         load = s.get("load")
         if load is not None and load >= 2.0:
             add(t, "carga", "warn", "High load", "Load average 1 min = %.2f" % load)
+        temp = s.get("temp")
+        if temp is not None and temp >= 70.0:
+            sev = "crit" if temp >= 85.0 else "warn"
+            add(t, "temperatura", sev, "High temperature", "CPU %.1f °C" % temp)
     # Group events of the same type (except reboot) into episodes within 1 h
     raw.sort(key=lambda e: (e["t"], e["type"]))
     events = []
@@ -1020,11 +1024,12 @@ def _history_load(from_ts=None, to_ts=None):
                         "load": load1,
                         "disk": _num_or_none(disk.get("used_pct")),
                         "disk_free_gb": round(disk_free_kb / 1048576.0, 2) if disk_free_kb is not None else None,
+                        "temp": _num_or_none(e.get("temp_c")),
                     }
         except Exception:
             pass
     ordered = sorted(samples.values(), key=lambda x: x["t"])
-    keys = ["t", "uptime_s", "cpu", "mem", "mem_avail_mb", "swap", "swap_used_mb", "load", "disk", "disk_free_gb"]
+    keys = ["t", "uptime_s", "cpu", "mem", "mem_avail_mb", "swap", "swap_used_mb", "load", "disk", "disk_free_gb", "temp"]
     series = {k: [s.get(k) for s in ordered] for k in keys}
     events = _history_events(ordered, from_ts, to_ts)
     return {
@@ -1417,7 +1422,7 @@ canvas.chart{width:100%;height:190px;display:block;cursor:crosshair}
 .hist-events-wrap h3{margin:0 0 8px;font-size:12px;color:var(--mut);font-weight:600}
 .hist-ev-strip{position:relative;height:26px;background:#0b1219;border:1px solid var(--line);border-radius:8px;margin-bottom:6px;overflow:hidden}
 .hist-ev-mark{position:absolute;top:50%;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:2px;transform:rotate(45deg);cursor:help;border:1px solid #ffffff55;z-index:2}
-.ev-reboot{background:#4cc9f0}.ev-memoria,.ev-swap{background:#f1a53a}.ev-disco,.ev-cpu{background:#e5484d}.ev-carga{background:#c06cf0}
+.ev-reboot{background:#4cc9f0}.ev-memoria,.ev-swap{background:#f1a53a}.ev-disco,.ev-cpu{background:#e5484d}.ev-carga{background:#c06cf0}.ev-temperatura{background:#ff8a65}
 .hist-legend{display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:var(--mut);margin-bottom:6px}
 .hist-legend i{display:inline-block;width:8px;height:8px;margin-right:4px;border-radius:2px;transform:rotate(45deg)}
 .hist-events{max-height:180px;overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--card2)}
@@ -2519,9 +2524,10 @@ const HIST_CHARTS=[
   {key:"mem", title:"Memory (RAM)", unit:"%", color:"#39c177", max:100, threshold:85, fmt:v=>v==null?"—":v.toFixed(1)+"%", extra:(i,s)=>s.mem_avail_mb[i]!=null?"available "+s.mem_avail_mb[i].toFixed(1)+" MB":null },
   {key:"swap", title:"Swap", unit:"%", color:"#f1a53a", max:null, threshold:50, fmt:v=>v==null?"—":v.toFixed(1)+"%", extra:(i,s)=>s.swap_used_mb[i]!=null?s.swap_used_mb[i].toFixed(1)+" MB in use":null },
   {key:"disk", title:"Disk (SD)", unit:"%", color:"#f06a6a", max:100, threshold:85, fmt:v=>v==null?"—":v.toFixed(1)+"%", extra:(i,s)=>s.disk_free_gb[i]!=null?"free "+s.disk_free_gb[i].toFixed(2)+" GB":null, empty:"no disk data in range" },
+  {key:"temp", title:"Temperature (CPU)", unit:"°C", color:"#ff8a65", max:100, threshold:70, fmt:v=>v==null?"—":v.toFixed(1)+" °C", empty:"no temperature data in range" },
   {key:"load", title:"Load (1 min avg)", unit:"", color:"#c06cf0", max:null, threshold:2, fmt:v=>v==null?"—":v.toFixed(2) }
 ];
-const HIST_COLORS={reboot:"#4cc9f0",memoria:"#f1a53a",swap:"#f1a53a",disco:"#e5484d",cpu:"#e5484d",carga:"#c06cf0"};
+const HIST_COLORS={reboot:"#4cc9f0",memoria:"#f1a53a",swap:"#f1a53a",disco:"#e5484d",cpu:"#e5484d",carga:"#c06cf0",temperatura:"#ff8a65"};
 function pad2(n){ return String(n).padStart(2,"0"); }
 function tsToLocalInput(t,up){ const m=(up?Math.ceil(t/60):Math.floor(t/60))*60; const d=new Date(m*1000); return d.getFullYear()+"-"+pad2(d.getMonth()+1)+"-"+pad2(d.getDate())+"T"+pad2(d.getHours())+":"+pad2(d.getMinutes()); }
 function histEsc(v){ return String(v==null?"":v).replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c])); }
@@ -2611,7 +2617,7 @@ function renderHistory(){
 }
 function renderHistEvents(events,rng){
   const legend=byId("histEventLegend");
-  legend.innerHTML='<span><i class="ev-reboot"></i>Reboot</span><span><i class="ev-memoria"></i>Memory/Swap</span><span><i class="ev-disco"></i>Disk/CPU</span><span><i class="ev-carga"></i>Load</span>';
+  legend.innerHTML='<span><i class="ev-reboot"></i>Reboot</span><span><i class="ev-memoria"></i>Memory/Swap</span><span><i class="ev-disco"></i>Disk/CPU</span><span><i class="ev-temperatura"></i>Temperature</span><span><i class="ev-carga"></i>Load</span>';
   const strip=byId("histEventStrip"); strip.innerHTML=""; hideHistTip();
   const span=Math.max(1,rng.to-rng.from);
   if(!events.length){
@@ -2798,12 +2804,12 @@ byId("btnHistCsv").onclick=()=>{
   if(!histData || !histData.series.t.length){ toast("No history data to export", false); return; }
   const s=histData.series, rng=histFilterRange();
   if(!rng.idx.length){ toast("No samples in the selected range", false); return; }
-  const cols=["epoch","iso_time","cpu_pct","mem_pct","swap_pct","disk_pct","load1"];
+  const cols=["epoch","iso_time","cpu_pct","mem_pct","swap_pct","disk_pct","temp_c","load1"];
   const lines=[cols.join(",")];
   for(const i of rng.idx){
     lines.push([s.t[i], new Date(s.t[i]*1000).toISOString(),
       s.cpu[i]==null?"":s.cpu[i], s.mem[i]==null?"":s.mem[i], s.swap[i]==null?"":s.swap[i],
-      s.disk[i]==null?"":s.disk[i], s.load[i]==null?"":s.load[i]].join(","));
+      s.disk[i]==null?"":s.disk[i], s.temp[i]==null?"":s.temp[i], s.load[i]==null?"":s.load[i]].join(","));
   }
   const blob=new Blob([lines.join("\n")+"\n"],{type:"text/csv;charset=utf-8"});
   const url=URL.createObjectURL(blob);

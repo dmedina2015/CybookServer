@@ -2,13 +2,15 @@
 """Persistent Cybook monitor.
 
 1) /root/health-monitor.log (JSONL): every 30 s records battery (AXP209),
-   Wi-Fi, AdGuard (DNS/UI/RSS), Tailscale (status/RSS), memory and load.
+   CPU/SoC temperature, Wi-Fi, AdGuard (DNS/UI/RSS), Tailscale (status/RSS),
+   memory and load.
    Rotation by size (5 MiB, keeps .1 and .2).
 
 2) /root/resource-monitor.log (JSONL): every 15 min records a snapshot of
-   CPU (1 s delta), load, memory and swap. Rotates every 5 days
-   (keeps .1 and .2).
+   CPU (1 s delta), load, memory, swap, disk and temperature. Rotates every
+   5 days (keeps .1 and .2).
 """
+import glob
 import json
 import os
 import random
@@ -327,6 +329,62 @@ def tailscale_probe():
     return res
 
 
+def temp_probe():
+    """Read all available temperature sensors.
+
+    Primary `cpu_c` prefers a thermal zone whose type contains "cpu"; otherwise
+    the first valid thermal zone / hwmon sensor is used. Values are °C rounded
+    to 0.1. `sensors` keeps each sensor name so overheating can be correlated
+    with the SoC/board sensor later.
+    """
+    sensors = {}
+    cpu_c = None
+    for p in sorted(glob.glob("/sys/class/thermal/thermal_zone*/temp")):
+        try:
+            raw = int(open(p).read().strip())
+            v = raw / 1000.0 if raw > 1000 else float(raw)
+            if not (-40.0 < v < 150.0):
+                continue
+            v = round(v, 1)
+            zdir = os.path.dirname(p)
+            try:
+                key = open(os.path.join(zdir, "type")).read().strip()
+            except Exception:
+                key = os.path.basename(zdir)
+            if not key:
+                key = os.path.basename(zdir)
+            sensors[key] = v
+            if cpu_c is None or "cpu" in key.lower():
+                cpu_c = v
+        except Exception:
+            pass
+    for p in sorted(glob.glob("/sys/class/hwmon/hwmon*/temp*_input")):
+        try:
+            raw = int(open(p).read().strip())
+            v = raw / 1000.0 if raw > 1000 else float(raw)
+            if not (-40.0 < v < 150.0):
+                continue
+            v = round(v, 1)
+            hdir = os.path.dirname(p)
+            base = os.path.basename(p).replace("_input", "")
+            try:
+                name = open(os.path.join(hdir, "name")).read().strip()
+            except Exception:
+                name = ""
+            try:
+                label = open(os.path.join(hdir, base + "_label")).read().strip()
+            except Exception:
+                label = ""
+            key = label or name or base
+            if key not in sensors:
+                sensors[key] = v
+            if cpu_c is None:
+                cpu_c = v
+        except Exception:
+            pass
+    return {"cpu_c": cpu_c, "sensors": sensors}
+
+
 def read_cpu_jiffies():
     try:
         with open("/proc/stat") as f:
@@ -396,6 +454,7 @@ def resource_snapshot():
         }
     except Exception:
         pass
+    tp = temp_probe()
     return {
         "t": iso_now(),
         "uptime_s": read_uptime(),
@@ -404,6 +463,8 @@ def resource_snapshot():
         "mem": mem,
         "swap": sw,
         "disk": disk,
+        "temp_c": tp["cpu_c"],
+        "temp_sensors": tp["sensors"],
     }
 
 
@@ -422,12 +483,15 @@ def main():
                 pass
             next_resource = time.monotonic() + RESOURCE_INTERVAL
 
+        tp = temp_probe()
         entry = {
             "t": iso_now(),
             "uptime_s": read_uptime(),
             "load": loadavg(),
             "mem_avail_kb": mem_avail_kb(),
             "swap_used_kb": swap_used_kb(),
+            "temp_c": tp["cpu_c"],
+            "temp_sensors": tp["sensors"],
             "battery": battery_probe(),
             "wifi": wifi_probe(),
             "adguard": adguard_probe(),

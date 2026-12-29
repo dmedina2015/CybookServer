@@ -176,7 +176,7 @@ With the card inserted, the device becomes a small home/personal server:
 | **SSH + SFTP** | `22` | `dropbear` + `openssh-sftp-server` |
 | **WebDAV** | `8083` | `lighttpd` with digest auth, folder `/srv/share` |
 | **Tailscale** | — | Remote access over a tailnet in `--tun=userspace-networking` + `tailscale serve` |
-| **Monitoring** | — | `health-monitor.py` (health every 30 s, resources every 15 min) and `sntp-sync.py` (SNTP + HTTP `Date` fallback, quiet re-sync every 5 min) |
+| **Monitoring** | — | `health-monitor.py` (battery/temperature/Wi-Fi/services every 30 s; CPU/memory/disk/temperature every 15 min) and `sntp-sync.py` (SNTP + HTTP `Date` fallback, quiet re-sync every 5 min) |
 | **XFCE desktop via VNC** | `5900` | On demand, started from the portal; not started at boot |
 | **Doom Web** | `8080` | `doomgeneric-web` + Freedoom in the browser; on demand |
 
@@ -188,7 +188,7 @@ The portal is protected by **HTTP Basic Auth** (`admin` + `/root/portal-password
 
 ```
 battery/               battery.py (AXP209) and battery-web.py (full portal)
-health-monitor.py      persistent health monitor and resource snapshots with rotation
+health-monitor.py      persistent health/temperature monitor and resource snapshots with rotation
 sntp-sync.py           SNTP/HTTP clock synchronization (no RTC)
 system-action.sh       safe reboot / poweroff through the AXP209
 sdroot/init            microSD rootfs /init (generic template)

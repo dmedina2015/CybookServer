@@ -88,9 +88,9 @@ The portal is meant for LAN/Tailscale use. For encrypted remote access, publish 
 ### History
 
 - Reads `/root/resource-monitor.log` (a sample every 15 minutes, including rotations `.1`/`.2`). `health-monitor.py` records disk usage in each snapshot.
-- Charts: **CPU**, **Memory (RAM)**, **Swap**, **Disk (SD)** and **Load (1 min avg)**, with alert thresholds and event annotations.
+- Charts: **CPU**, **Memory (RAM)**, **Swap**, **Disk (SD)**, **Temperature (CPU)** and **Load (1 min avg)**, with alert thresholds and event annotations.
 - Filters: **From** / **To** (`datetime-local`), **Apply filter**, **Full range**, **Reload data**. If From is later than To the values are visibly swapped and a toast explains it.
-- **Export CSV** downloads the currently filtered series with columns `epoch,iso_time,cpu_pct,mem_pct,swap_pct,disk_pct,load1` (also serves as an accessible alternative to the canvas charts).
+- **Export CSV** downloads the currently filtered series with columns `epoch,iso_time,cpu_pct,mem_pct,swap_pct,disk_pct,temp_c,load1` (also serves as an accessible alternative to the canvas charts).
 - Hover/pointer/touch tooltips show values (plus memory/swap/disk extras) and nearby events.
 - The event strip groups nearby markers into numbered clusters; the **Events and alerts** list below is keyboard-focusable and clicking an event highlights its vertical line in every chart.
 - The loading state shows the animated mini-schnauzer spinner (minimum ~0.85 s so the animation is visible).
@@ -175,9 +175,10 @@ Service actions:
 
 ### History events and thresholds
 
-- Resource samples: `/root/resource-monitor.log` (every 15 min; rotations `.1`/`.2`). `health-monitor.py` adds `disk` usage to each snapshot.
+- Resource samples: `/root/resource-monitor.log` (every 15 min; rotations `.1`/`.2`). `health-monitor.py` adds `disk` usage and `temp_c`/`temp_sensors` to each snapshot.
 - Reboot events: parsed from `/root/sntp-sync.log` successful sync lines.
-- Alert thresholds: memory ≥85 % or available <25 MB (critical ≥92 %/<12 MB), swap ≥30 % or ≥100 MB (critical ≥60 %/250 MB), disk ≥85 % (critical ≥92 %), CPU ≥90 %, load ≥2.0. Episodes of the same type within 1 h are grouped.
+- Alert thresholds: memory ≥85 % or available <25 MB (critical ≥92 %/<12 MB), swap ≥30 % or ≥100 MB (critical ≥60 %/250 MB), disk ≥85 % (critical ≥92 %), CPU ≥90 %, load ≥2.0, temperature ≥70 °C (critical ≥85 °C; the thermal zone trips passive at 85 °C and critical at 100 °C). Episodes of the same type within 1 h are grouped.
+- Temperature is read from `/sys/class/thermal/thermal_zone*/temp` (`cpu-thermal` preferred) and `/sys/class/hwmon/hwmon*/temp*_input` (`sun4i_ts` SoC sensor): the 30-second health log stores `temp_c` plus all named sensors in `temp_sensors`, and the 15-minute resource log stores `temp_c`/`temp_sensors` for the History chart. Samples written before this field was added simply appear as gaps in the chart.
 - History is lazy: `/api/history` is only fetched when the History tab opens or **Reload data** is clicked.
 
 ## 4. Logs and operational notes
@@ -188,8 +189,8 @@ Service actions:
 | `/root/service-action.log` | Service start/stop/restart results |
 | `/root/system-action.log` | Reboot/poweroff requests |
 | `/root/sntp-sync.log` | Clock sync results and History reboot events |
-| `/root/resource-monitor.log` | 15-minute resource samples for History (rotated) |
-| `/root/health-monitor.log` | 30-second health samples (battery/Wi-Fi/AdGuard/Tailscale) (rotated) |
+| `/root/health-monitor.log` | 30-second health samples (battery, CPU/SoC temperature, Wi-Fi, AdGuard, Tailscale) (rotated) |
+| `/root/resource-monitor.log` | 15-minute resource samples incl. `temp_c` for History/temperature trend (rotated) |
 
 Performance notes for the single-core A13: keep the default 4 s refresh (or use `?refresh=10`), leave the tab hidden/paused when not watching, and stop AdGuard/Tailscale before starting VNC if memory is tight. The portal's initial 1 s polling + full DOM recreation was replaced because it kept the portal process at high CPU while open.
 
