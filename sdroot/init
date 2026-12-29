@@ -76,14 +76,14 @@ fi
 # with the clock in 1970 AdGuard v1.0.x computes id=0 and deleteOldUnits()
 # underflows uint32, wiping all stats.db history on every boot.
 for i in 1 2 3; do
-  [ -x /root/sntp-sync.py ] && python3 /root/sntp-sync.py >> /root/sntp-sync.log 2>&1 && break
+  [ -f /root/sntp-sync.py ] && python3 /root/sntp-sync.py >> /root/sntp-sync.log 2>&1 && break
   sleep 1
 done
 date -u > /dev/kmsg
 
 # Periodic re-sync: no RTC, so fix drift or a failed boot sync.
 # Quiet mode does not log success lines (those are read as reboot events).
-(while true; do sleep 300; [ -x /root/sntp-sync.py ] && python3 /root/sntp-sync.py --quiet --once >/dev/null 2>&1; done) &
+(while true; do sleep 300; [ -f /root/sntp-sync.py ] && python3 /root/sntp-sync.py --quiet --once >/dev/null 2>&1; done) &
 
 # Tailscale (overlay VPN behind CGNAT, no port forwarding)
 # userspace-networking: kernel without netfilter/nftables; services exposed via tailscale serve --tcp
@@ -108,10 +108,10 @@ else
 fi
 
 # Health dashboard (AXP209 via /dev/i2c-0) - http://$CYBOOK_IP:8082
-[ -x /root/battery-web.py ] && (python3 /root/battery-web.py > /tmp/battery-web.log 2>&1 &)
+[ -f /root/battery-web.py ] && (python3 /root/battery-web.py > /tmp/battery-web.log 2>&1 &)
 
 # Persistent monitor: battery/health (30 s) and CPU/mem/swap (15 min, 5-day rotation)
-[ -x /root/health-monitor.py ] && (python3 /root/health-monitor.py >> /root/health-monitor.err 2>&1 &)
+[ -f /root/health-monitor.py ] && (python3 /root/health-monitor.py >> /root/health-monitor.err 2>&1 &)
 
 # WebDAV (lighttpd) - http://$CYBOOK_IP:8083/ (folder /srv/share)
 if [ -x /usr/sbin/lighttpd ] && [ -f /etc/lighttpd/webdav.conf ]; then
